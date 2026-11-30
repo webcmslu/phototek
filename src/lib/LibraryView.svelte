@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { errorText, t, tn } from "./i18n";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {
     appleImport,
@@ -297,6 +297,31 @@
   let playing = $state<Memory | null>(null);
   /** On a phone: the sidebar, shown as a drawer. */
   let drawerOpen = $state(false);
+
+  // On a phone (see the 700px media query): the search hides behind 🔍, the
+  // view's tools behind "⋯", and the bars slide away while scrolling down.
+  let searchOpen = $state(false);
+  let toolsOpen = $state(false);
+  let chromeHidden = $state(false);
+  const scrolledTo = new WeakMap<EventTarget, number>();
+  const phoneWidth = () => matchMedia("(max-width: 700px)").matches;
+
+  async function openSearch() {
+    searchOpen = true;
+    await tick();
+    searchInput?.focus();
+  }
+
+  function onLibraryScroll(event: Event) {
+    const target = event.target as HTMLElement;
+    if (!target.classList?.contains("scroller") || !phoneWidth()) return;
+    const top = target.scrollTop;
+    const before = scrolledTo.get(target) ?? top;
+    scrolledTo.set(target, top);
+    if (top < 40) chromeHidden = false;
+    else if (top - before > 6) chromeHidden = true;
+    else if (before - top > 12) chromeHidden = false;
+  }
   /** The memory being saved as a video. */
   let exportingMemory = $state<Memory | null>(null);
 
@@ -1588,11 +1613,16 @@
     sortMenuOpen = false;
     scanMenuOpen = false;
     gearOpen = false;
+    toolsOpen = false;
   }}
 />
 
-<div class="library">
-  <header>
+<div
+  class="library"
+  class:chrome-hidden={chromeHidden && selected.size === 0 && !searchOpen && !toolsOpen}
+  onscrollcapture={onLibraryScroll}
+>
+  <header class:searching={searchOpen || searchText !== ""}>
     <!-- On a phone, the sidebar is a drawer behind this button. -->
     <button
       class="drawer-button"
@@ -1615,6 +1645,22 @@
         aria-label={t("Search photos")}
       />
     </div>
+    <!-- On a phone, the search opens from here. -->
+    {#if searchOpen || searchText !== ""}
+      <button
+        class="search-toggle cancel"
+        onclick={() => {
+          clearSearch();
+          searchOpen = false;
+        }}>{t("Cancel")}</button
+      >
+    {:else}
+      <button class="search-toggle" onclick={openSearch} aria-label={t("Search photos")}>
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"
+          ><circle cx="8.5" cy="8.5" r="5.5" /><path d="M13 13l4.5 4.5" /></svg
+        >
+      </button>
+    {/if}
     <div class="status" role="status">
       {#if scanning && progress && progress.phase !== "scanning" && progress.total > 0}
         <progress value={progress.done} max={progress.total}></progress>
@@ -2183,6 +2229,22 @@
             aria-label={t("Thumbnail size")}
             title={t("Thumbnail size (Ctrl/Cmd + and -)")}
           />
+          <!-- On a phone, the tools below hide behind this button. -->
+          <button
+            class="secondary icon more-tools"
+            aria-expanded={toolsOpen}
+            aria-label={t("More")}
+            onclick={(event) => {
+              event.stopPropagation();
+              toolsOpen = !toolsOpen;
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
+              ><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg
+            >
+          </button>
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <span class="tools" class:open={toolsOpen} onclick={(event) => event.stopPropagation()}>
           <button
             class="secondary icon"
             onclick={startSlideshow}
@@ -2343,6 +2405,7 @@
               {/if}
             </svg>
           </button>
+          </span>
           {#if currentAlbum}
             {#if confirmingDelete}
               <span class="dim">{t("Delete this album? The photos stay in the library.")}</span>
@@ -3175,8 +3238,37 @@
   }
 
   .drawer-button,
-  .drawer-backdrop {
+  .drawer-backdrop,
+  .search-toggle,
+  .more-tools {
     display: none;
+  }
+
+  .search-toggle {
+    flex: none;
+    place-items: center;
+    min-width: 36px;
+    height: 36px;
+    padding: 0 4px;
+    border: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+  }
+
+  .search-toggle svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
+  .search-toggle.cancel {
+    color: var(--accent);
+  }
+
+  .more-tools svg {
+    fill: currentColor;
   }
 
   .drawer-button {
@@ -3248,12 +3340,123 @@
     }
 
     .toolbar {
+      position: relative;
       flex-wrap: wrap;
       padding: 6px 10px;
     }
 
     .toolbar input {
       width: 100%;
+    }
+
+    /* The search opens from 🔍, over the rest of the bar. */
+    .search-toggle {
+      display: grid;
+    }
+
+    header .search {
+      display: none;
+    }
+
+    header.searching .search {
+      display: block;
+      flex: 1;
+    }
+
+    header.searching .link,
+    header.searching :global(.settings-button),
+    header.searching :global(.info-button) {
+      display: none;
+    }
+
+    header:not(.searching) .search-toggle {
+      margin-left: auto;
+    }
+
+    /* Pinching sizes the photos; the view's tools hide behind "⋯". */
+    .toolbar input.zoom {
+      display: none;
+    }
+
+    .more-tools {
+      display: inline-grid;
+      margin-left: auto;
+    }
+
+    .tools {
+      display: none;
+    }
+
+    .tools.open {
+      position: absolute;
+      top: calc(100% - 4px);
+      right: 10px;
+      z-index: 30;
+      display: flex;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: 0 8px 28px rgb(0 0 0 / 0.25);
+    }
+
+    /* Years, Months and All float at the bottom, as in Apple Photos. */
+    .toolbar .segmented {
+      position: fixed;
+      left: 50%;
+      bottom: calc(14px + var(--safe-bottom));
+      z-index: 6;
+      transform: translateX(-50%);
+      padding: 3px;
+      border: none;
+      border-radius: 22px;
+      background: rgb(40 40 44 / 0.72);
+      box-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    .toolbar .segmented button {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 19px;
+      background: none;
+      color: #fff;
+      font-size: 14px;
+    }
+
+    .toolbar .segmented button[aria-pressed="true"] {
+      background: rgb(255 255 255 / 0.22);
+      color: #fff;
+    }
+
+    /* Scrolling down slides the bars away; up brings them back. The status
+       bar's room stays. */
+    header,
+    .toolbar {
+      max-height: 120px;
+      transition:
+        max-height 0.25s ease,
+        padding 0.25s ease,
+        min-height 0.25s ease;
+    }
+
+    .chrome-hidden header,
+    .chrome-hidden .toolbar {
+      max-height: 0;
+      min-height: 0;
+      padding-bottom: 0;
+      overflow: hidden;
+      border-bottom-width: 0;
+    }
+
+    .chrome-hidden .toolbar {
+      padding-top: 0;
+    }
+
+    .chrome-hidden header > :global(*),
+    .chrome-hidden .toolbar > :not(.segmented) {
+      visibility: hidden;
     }
   }
 

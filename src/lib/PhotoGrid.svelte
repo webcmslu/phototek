@@ -617,6 +617,8 @@
       </div>
     {/each}
   </div>
+  <!-- Room under the last photos for the phone's floating Years · Months · All. -->
+  {#if compact}<div class="below"></div>{/if}
 </div>
   {#if showRail}
     <div
@@ -751,6 +753,10 @@
     right: 2px;
     width: 4px;
     opacity: 1;
+  }
+
+  .below {
+    height: calc(76px + var(--safe-bottom));
   }
 
   .compact header {

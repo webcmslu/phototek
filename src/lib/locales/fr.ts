@@ -702,6 +702,7 @@ const fr: Record<string, string> = {
   "Describe a memory…": "Décrivez un souvenir…",
   "Create": "Créer",
   "For example: “Metz with Marie, summer 2023, with a sentimental song”": "Par exemple : « Metz avec Marie, été 2023, avec une chanson sentimentale »",
+  "More": "Plus",
 };
 
 export default fr;
