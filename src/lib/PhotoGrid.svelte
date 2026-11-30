@@ -68,8 +68,6 @@
     else onopen(index);
   }
 
-  const GAP = 3;
-  const SIDE_PADDING = 16;
   const MONTH_HEADER = 52;
   const DAY_HEADER = 34;
   /** Rendered beyond the viewport on each side, so scrolling reveals ready cells. */
@@ -81,6 +79,24 @@
   let clientWidth = $state(0);
   let clientHeight = $state(0);
   let scrollTop = $state(0);
+
+  /**
+   * On a phone-sized screen the photos run edge to edge, as in Apple Photos,
+   * and the year rail floats over them only while scrolling.
+   */
+  const compact = $derived(clientWidth > 0 && clientWidth < 600);
+  const GAP = $derived(compact ? 2 : 3);
+  const SIDE_PADDING = $derived(compact ? 0 : 16);
+  /** The floating rail shows: scrolled a moment ago, or held. */
+  let railAwake = $state(false);
+  let railTimer: ReturnType<typeof setTimeout> | undefined;
+  function wakeRail() {
+    railAwake = true;
+    clearTimeout(railTimer);
+    railTimer = setTimeout(() => {
+      if (!railDragging) railAwake = false;
+    }, 1500);
+  }
 
   /** A row of the river layout; `xs` and `widths` are per photo. */
   interface RiverRow {
@@ -332,8 +348,10 @@
     const cells: { index: number; x: number; y: number; width: number; height: number }[] = [];
     if (sections.length === 0 || cell <= 0) return { headers, cells, first: 0, last: -1 };
 
-    const viewTop = scrollTop - OVERSCAN;
-    const viewBottom = scrollTop + clientHeight + OVERSCAN;
+    // A phone scrolls faster than the network: its thumbnails start further ahead.
+    const ahead = compact ? OVERSCAN * 2 : OVERSCAN;
+    const viewTop = scrollTop - ahead;
+    const viewBottom = scrollTop + clientHeight + ahead;
     if (layout.river) {
       const rows = layout.riverRows;
       // First row reaching into the view, by binary search on `top`.
@@ -415,6 +433,7 @@
 
   let scrollFrame = 0;
   function onscroll() {
+    if (compact) wakeRail();
     if (scrollFrame) return;
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0;
@@ -501,7 +520,7 @@
   });
 </script>
 
-<div class="frame" class:zoom-target={startAt !== null} bind:this={frame}>
+<div class="frame" class:compact class:zoom-target={startAt !== null} bind:this={frame}>
 <div class="scroller" bind:this={scroller} bind:clientWidth bind:clientHeight {onscroll}>
   <div class="canvas" style:height="{layout.height}px">
     {#each visible.headers as section (section.day)}
@@ -602,6 +621,7 @@
   {#if showRail}
     <div
       class="rail"
+      class:awake={railAwake}
       role="slider"
       tabindex="0"
       aria-label={t("Years")}
@@ -616,8 +636,15 @@
         railJump(event);
       }}
       onpointermove={railMove}
-      onpointerup={() => (railDragging = false)}
-      onpointercancel={() => (railDragging = false)}
+      onpointerup={() => {
+        railDragging = false;
+        railHover = null;
+        if (compact) wakeRail();
+      }}
+      onpointercancel={() => {
+        railDragging = false;
+        railHover = null;
+      }}
       onpointerleave={() => (railHover = null)}
       onkeydown={railKey}
     >
@@ -686,8 +713,49 @@
   }
 
   .frame {
+    position: relative;
     display: flex;
     height: 100%;
+  }
+
+  /* Phone-sized: the rail floats over the photos while scrolling, then fades. */
+  .compact .rail {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    width: 52px;
+    margin: 0;
+    padding: 8px 0;
+    box-sizing: border-box;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.35s;
+  }
+
+  .compact .rail.awake {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .compact .rail .year {
+    right: 10px;
+    padding: 2px 5px;
+    border-radius: 6px;
+    background: rgb(0 0 0 / 0.55);
+    color: #fff;
+  }
+
+  .compact .rail .position {
+    right: 2px;
+    width: 4px;
+    opacity: 1;
+  }
+
+  .compact header {
+    left: 12px;
+    right: 12px;
   }
 
   /* Opened from a day of the Months overview: that day's card grows into the grid. */
