@@ -21,6 +21,9 @@ export const inPhoneApp =
 /** The public demo: a Phototek server with sample photos (web/k8s/demo). */
 export const DEMO_SERVER = "https://demo-phototek.webcms.lu";
 
+/** True on the demo's own page, in a visitor's browser. */
+export const onDemoPage = inBrowser && typeof location !== "undefined" && location.origin === DEMO_SERVER;
+
 /** True where the desktop's native menus, window and updates aren't there. */
 export const noDesktop = inBrowser || inPhoneApp;
 

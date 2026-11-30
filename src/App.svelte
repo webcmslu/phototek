@@ -10,6 +10,7 @@
     type RecentLibrary,
   } from "./lib/api";
   import LibraryView from "./lib/LibraryView.svelte";
+  import DemoBanner from "./lib/DemoBanner.svelte";
   import AboutButton from "./lib/AboutButton.svelte";
   import { autoBackup, scheduleBackground, startBackup } from "./lib/phone";
   import { invoke } from "@tauri-apps/api/core";
@@ -21,6 +22,7 @@
     inBrowser,
     inPhoneApp,
     DEMO_SERVER,
+    onDemoPage,
     logIn,
     savedServers,
     saveServer,
@@ -183,6 +185,7 @@
   {#key library.path}
     <LibraryView {library} onclose={closeLibrary} />
   {/key}
+  {#if onDemoPage}<DemoBanner />{/if}
 {:else}
   <div class="corner"><SettingsButton /><AboutButton /></div>
   <div class="welcome">
