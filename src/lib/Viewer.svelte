@@ -27,6 +27,7 @@
     type Shooting,
   } from "./api";
   import CropBox from "./CropBox.svelte";
+  import { cubicOut } from "svelte/easing";
   import { slide } from "svelte/transition";
   import { editedSize, isNeutral, NO_EDIT, type Edit } from "./edit";
   import EditedImage from "./EditedImage.svelte";
@@ -486,8 +487,15 @@
     }, TAP_MS);
   }
 
-  /** On a phone, Info and Edit slide up from the bottom; elsewhere they're just there. */
-  const sheet = (node: Element) => (inPhoneApp ? slide(node, { duration: 260 }) : { duration: 0 });
+  /**
+   * On a phone, Info and Edit slide up from the bottom; elsewhere they're just
+   * there. Info floats over the photo; Edit pushes it up, to stay whole.
+   */
+  const sheet = (node: Element) => {
+    if (!inPhoneApp) return { duration: 0 };
+    if (!node.classList.contains("info")) return slide(node, { duration: 260 });
+    return { duration: 300, easing: cubicOut, css: (t: number) => `transform: translateY(${(1 - t) * 100}%)` };
+  };
 
   /** The Info sheet follows a finger pulling it down, and goes away past a point. */
   function pullDown(node: HTMLElement) {
@@ -1744,6 +1752,19 @@
     border-radius: 14px 14px 0 0;
     box-shadow: 0 -6px 24px rgb(0 0 0 / 0.5);
     overscroll-behavior: contain;
+  }
+
+  /* Info floats over the photo, which stays as it was. */
+  .phone aside.info {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    padding-bottom: calc(16px + var(--safe-bottom));
+    background: rgb(28 28 30 / 0.94);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
   }
 
   /* The sheet's handle, as on iOS: it can be pulled down. */
