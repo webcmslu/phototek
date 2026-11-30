@@ -20,6 +20,7 @@ serde_json = "1"
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 base64 = "0.22"
 blake3 = "1.8.7"
+image = { version = "0.25.9", default-features = false, features = ["jpeg"] }
 
 [dev-dependencies]
 tempfile = "3"

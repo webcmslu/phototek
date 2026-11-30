@@ -376,6 +376,16 @@ fn run(library: &Library, command: &str, args: Value) -> Result<Value, String> {
             Ok(Value::Null)
         }
 
+        // The magic wand's corrections, from the photo's preview.
+        "auto_enhance" => {
+            #[derive(Deserialize)]
+            struct Args {
+                fingerprint: String,
+            }
+            let a: Args = parse(args)?;
+            answer(crate::media::enhance(library, &a.fingerprint)?)
+        }
+
         // Imports, exports and edits that write files: in the desktop app.
         _ => Err(format!(
             "\"{command}\" can't be done on the server: use the Phototek app on a computer."

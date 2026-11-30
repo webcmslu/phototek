@@ -61,6 +61,23 @@ fn original(library: &Library, fingerprint: &str) -> Result<(PathBuf, Option<u8>
     Ok((library.root().join(rel_path), orientation))
 }
 
+/// The magic wand's corrections for a photo, measured on its preview.
+pub fn enhance(
+    library: &Library,
+    fingerprint: &str,
+) -> Result<phototek_core::org::Enhance, String> {
+    if !thumbs::is_fingerprint(fingerprint) {
+        return Err("Not a photo.".into());
+    }
+    let file = library.thumbs().path(ThumbSize::Preview, fingerprint);
+    if !file.exists() {
+        make_thumb_now(library, fingerprint)
+            .map_err(|()| "The photo can't be read.".to_string())?;
+    }
+    let preview = image::open(file).map_err(|e| e.to_string())?.to_rgb8();
+    Ok(phototek_core::enhance::analyze(&preview))
+}
+
 /// Makes the thumbnails of one photo right away, instead of waiting for the
 /// background pass to reach it.
 fn make_thumb_now(library: &Library, fingerprint: &str) -> Result<(), ()> {

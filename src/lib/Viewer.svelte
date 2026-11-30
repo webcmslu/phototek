@@ -27,6 +27,7 @@
     type Shooting,
   } from "./api";
   import CropBox from "./CropBox.svelte";
+  import { slide } from "svelte/transition";
   import { editedSize, isNeutral, NO_EDIT, type Edit } from "./edit";
   import EditedImage from "./EditedImage.svelte";
   import { cameraName, formatBytes, formatDateTime, formatDuration, formatNumber, formatShooting, rawPairLabel } from "./format";
@@ -479,8 +480,53 @@
     clearTimeout(tapTimer);
     tapTimer = setTimeout(() => {
       lastTap = null;
-      tools = !tools;
+      // With Info open, a tap on the photo puts it away.
+      if (showInfo) showInfo = false;
+      else tools = !tools;
     }, TAP_MS);
+  }
+
+  /** On a phone, Info and Edit slide up from the bottom; elsewhere they're just there. */
+  const sheet = (node: Element) => (inPhoneApp ? slide(node, { duration: 260 }) : { duration: 0 });
+
+  /** The Info sheet follows a finger pulling it down, and goes away past a point. */
+  function pullDown(node: HTMLElement) {
+    let start: number | null = null;
+    let pulled = 0;
+    const down = (event: TouchEvent) => {
+      start = node.scrollTop <= 0 && event.touches.length === 1 ? event.touches[0].clientY : null;
+      pulled = 0;
+    };
+    const move = (event: TouchEvent) => {
+      if (start === null) return;
+      pulled = event.touches[0].clientY - start;
+      if (pulled <= 0) {
+        node.style.transform = "";
+        return;
+      }
+      event.preventDefault();
+      node.style.transition = "none";
+      node.style.transform = `translateY(${pulled}px)`;
+    };
+    const up = () => {
+      if (start === null) return;
+      start = null;
+      node.style.transition = "transform 0.2s";
+      node.style.transform = "";
+      if (pulled > 80) showInfo = false;
+    };
+    node.addEventListener("touchstart", down, { passive: true });
+    node.addEventListener("touchmove", move, { passive: false });
+    node.addEventListener("touchend", up);
+    node.addEventListener("touchcancel", up);
+    return {
+      destroy() {
+        node.removeEventListener("touchstart", down);
+        node.removeEventListener("touchmove", move);
+        node.removeEventListener("touchend", up);
+        node.removeEventListener("touchcancel", up);
+      },
+    };
   }
 
   // On a touch screen: swipe sideways to the next or previous photo, down
@@ -542,8 +588,14 @@
       const dx = event.clientX - swipe.startX;
       const dy = event.clientY - swipe.startY;
       swipe = null;
-      if (event.type === "pointerup" && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
-      else if (event.type === "pointerup" && dy > 110 && dy > Math.abs(dx) * 1.5) onclose();
+      const vertical = Math.abs(dy) > Math.abs(dx) * 1.5;
+      if (event.type !== "pointerup") {
+        // Cancelled.
+      } else if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+      // On a phone, as in Apple Photos: swipe up for Info, down to put it away.
+      else if (inPhoneApp && !editing && dy < -70 && vertical) showInfo = true;
+      else if (inPhoneApp && showInfo && dy > 70 && vertical) showInfo = false;
+      else if (dy > 110 && vertical) onclose();
     }
     if (drag?.pointerId === event.pointerId) drag = null;
   }
@@ -854,10 +906,9 @@
       {/if}
     </div>
 
-    {#if inPhoneApp && tools && !editing}
+    {#if inPhoneApp && tools && !editing && !showInfo}
       <div class="phone-bottom">
-        <!-- With Info open, the photo above it is small: the buttons only. -->
-        {#if total > 1 && !showInfo}
+        {#if total > 1}
           <div class="strip" bind:this={strip}>
             {#each stripIndices as stripIndex (stripIndex)}
               {@const item = pages.get(stripIndex)}
@@ -923,7 +974,7 @@
   </div>
 
   {#if editing}
-    <aside class="edit">
+    <aside class="edit" transition:sheet>
       <h2>{t("Edit")}</h2>
       <p class="note">{t("The original file is not changed.")}</p>
 
@@ -1018,7 +1069,11 @@
       {/if}
     </aside>
   {:else if showInfo}
-    <aside>
+    <aside class="info" transition:sheet use:pullDown>
+      {#if inPhoneApp}
+        <div class="grab" aria-hidden="true"></div>
+        <button class="sheet-close" onclick={() => (showInfo = false)} aria-label={t("Close")}>✕</button>
+      {/if}
       <h2>{t("Info")}</h2>
       <dl>
         <dt>{t("Name")}</dt>
@@ -1680,12 +1735,38 @@
   }
 
   .phone aside {
+    position: relative;
     width: auto;
-    max-height: 48%;
+    max-height: 50%;
     flex: none;
+    box-sizing: border-box;
     border-left: none;
-    border-top: 1px solid #3d3d42;
     border-radius: 14px 14px 0 0;
+    box-shadow: 0 -6px 24px rgb(0 0 0 / 0.5);
+    overscroll-behavior: contain;
+  }
+
+  /* The sheet's handle, as on iOS: it can be pulled down. */
+  .grab {
+    width: 36px;
+    height: 5px;
+    margin: -8px auto 10px;
+    border-radius: 3px;
+    background: #5a5a60;
+  }
+
+  .sheet-close {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: #3a3a3d;
+    color: #c8c8cc;
+    font-size: 13px;
   }
 
   .phone .nav {
