@@ -44,34 +44,65 @@ The desktop apps (Mac, Windows, Linux) don't change and don't need it.
 | `PHOTOTEK_PASSWORD` | Asked by the browser (any user name) | none |
 | `PHOTOTEK_SCAN_EVERY` | Minutes between scans; `0` = at start only; `off` = only with "Check for new" | `30` |
 | `PHOTOTEK_FACES` | `1` = find and group faces (downloads the models, 39 MB, once) | off |
+| `PHOTOTEK_SETUP` | The folder where the NAS's volumes are mounted: the photo folder, password, faces and search are then chosen in the browser and kept in `<data>/settings.json` (used by the App Central package) | off |
 | `PHOTOTEK_CONTENT` | `1` = find what photos show, for search: "beach", "chien", "Geburtstag"… (downloads the model, 352 MB, once; see [search.md](search.md)) | off |
 
 ## Install on an ASUSTOR NAS
 
+### The easy way: App Central
+
+1. In **App Central**, install **Docker Engine** (once).
+2. Download `phototek_<version>_x86-64.apk` from the
+   [latest release](https://github.com/webcmslu/phototek/releases/latest).
+3. In **App Central**, choose **Manual Install** (bottom left), pick the
+   `.apk` and confirm. ADM warns that the app isn't from App Central: that's
+   expected until Phototek is listed there.
+4. Open **Phototek** from the ADM desktop (or go to `http://<NAS address>:8080`).
+   The first visit asks for the folder that holds your photos, an optional
+   password, and whether to find people and search by content. Choose
+   **Start Phototek**.
+
+That's all. The first scan of a large library takes a while; after that,
+only new photos are read. **Updates:** install the newer `.apk` the same
+way; the settings, index and thumbnails stay. Settings → **Server
+settings…** changes the folder or the password later.
+
+What the package does (`nas/asustor/CONTROL/`, built by
+`tools/build-asustor.sh`, attached to each release): it runs the server
+image of the same version as a Docker container named `phototek`, with
+every volume (`/volume1`, `/volume2`…) mounted under `/nas` for the setup
+page to choose from, and its data in the **Docker** shared folder
+(`Docker/phototek`). Uninstalling removes the container and keeps that
+folder.
+
+### By hand: Portainer
+
+For other NAS brands, an ARM model, or to set everything yourself.
+
 1. **Docker.** In **App Central**, install **Docker Engine** and
-   **Portainer CE**.
+   **Portainer CE**. The first time Portainer opens, it asks you to create
+   its own administrator (a user name and password of your choice, kept on
+   the NAS): no portainer.io account is needed. Then choose the **local**
+   environment.
 2. **Folders.** In **File Explorer**, create a folder for the server's data,
    e.g. `Docker/phototek`. Note the path of your photos share, e.g.
-   `/volume1/Photos`. The first scan of a large library takes a while; after
-   that, only new photos are read.
-3. **The image** is published with each release as
-   `ghcr.io/webcmslu/phototek-server` (for Intel and AMD processors, which
-   covers most ASUSTOR models, the AS6208T among them). Nothing to do here:
-   the stack below downloads it. To build it yourself instead (e.g. for an
-   ARM model, `--platform linux/arm64`):
-   ```sh
-   docker buildx build --platform linux/amd64 -f src-tauri/server/Dockerfile \
-     -t phototek-server --output type=docker,dest=phototek-server.tar .
-   ```
-   then import the `.tar` in Portainer (**Images → Import**) and write
-   `image: phototek-server` in the stack.
-4. **The container.** In Portainer, go to **Stacks → Add stack**, paste
-   `src-tauri/server/compose.yaml`, change the folders and the password,
-   then **Deploy**.
-5. **Updates.** In Portainer, open the stack and choose **Update the stack**
-   with **Re-pull image** on, or pin a version (`:0.1.20`) in `image:`.
-6. **Open it.** Go to `http://<NAS address>:8080` in a browser. On a phone,
+   `/volume1/Photos`.
+3. **The container.** In Portainer, go to **Stacks → Add stack**, give it a
+   name (`phototek`), paste `src-tauri/server/compose.yaml` in the editor,
+   change the two folders and the password, then **Deploy the stack**.
+   Portainer downloads the image (`ghcr.io/webcmslu/phototek-server`, for
+   Intel and AMD processors) by itself.
+4. **Updates.** In Portainer, open the stack and choose **Update the stack**
+   with **Re-pull image** on, or pin a version (`:0.1.24`) in `image:`.
+5. **Open it.** Go to `http://<NAS address>:8080` in a browser. On a phone,
    "Add to Home Screen" makes it look like an app.
+
+For an ARM model, build the image yourself and import it in Portainer
+(**Images → Import**), then write `image: phototek-server` in the stack:
+```sh
+docker buildx build --platform linux/arm64 -f src-tauri/server/Dockerfile \
+  -t phototek-server --output type=docker,dest=phototek-server.tar .
+```
 
 ### Outside the house
 

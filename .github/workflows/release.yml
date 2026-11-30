@@ -317,3 +317,19 @@ jobs:
             org.opencontainers.image.licenses=GPL-3.0-or-later
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # The ASUSTOR App Central package: scripts that run this version's server
+  # image (tools/build-asustor.sh), attached to the draft release.
+  asustor:
+    needs: draft
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          tools/build-asustor.sh "${TAG#v}"
+          gh release upload "$TAG" dist-nas/*.apk --clobber

@@ -12,3 +12,4 @@ store/index.html
 asc-api-key.env
 dist-tv/
 build/
+dist-nas/
