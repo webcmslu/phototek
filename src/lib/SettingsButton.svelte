@@ -15,7 +15,7 @@
     onFacesDownload,
     type FacesStatus,
   } from "./api";
-  import { inPhoneApp, server } from "./platform";
+  import { inBrowser, inPhoneApp, server } from "./platform";
   import PhoneBackup from "./PhoneBackup.svelte";
   import { formatBytes } from "./format";
   import { chooseLanguage, errorText, languageChoice, LANGUAGES, t, type LanguageChoice } from "./i18n";
@@ -36,6 +36,14 @@
   /** Search by content (what photos show), and its download, as for the faces. */
   let content = $state<FacesStatus | null>(null);
   let contentReceived = $state<number | null>(null);
+  /** In a browser, on a server whose settings are chosen in the browser (NAS packages). */
+  let serverSettings = $state(false);
+  onMount(() => {
+    if (inBrowser)
+      fetch("/api/setup")
+        .then((response) => (serverSettings = response.ok))
+        .catch(() => {});
+  });
   /** On a Phototek server, these are set on the server, not here. */
   const onServer = $derived(open && server() !== null);
 
@@ -245,6 +253,14 @@
         </p>
       </section>
 
+      {#if serverSettings}
+        <section>
+          <h3>{t("Server")}</h3>
+          <p class="note">{t("The photo folder, the password, people and search.")}</p>
+          <a class="server-settings" href="/?setup">{t("Server settings…")}</a>
+        </section>
+      {/if}
+
       {#if inPhoneApp && server()}
         <PhoneBackup />
       {/if}
@@ -257,6 +273,11 @@
 {/if}
 
 <style>
+  .server-settings {
+    color: var(--accent);
+    font-size: 13px;
+  }
+
   .settings-button {
     display: inline-flex;
     align-items: center;

@@ -22,6 +22,7 @@
 //! | `PHOTOTEK_SCAN_EVERY` | Minutes between checks for new photos: `0` only at start, `off` never | `30` |
 //! | `PHOTOTEK_FACES`      | `1` to find and group faces                | off        |
 //! | `PHOTOTEK_CONTENT`    | `1` to find what photos show, for search   | off        |
+//! | `PHOTOTEK_SETUP`      | Where the NAS's volumes are: the folder, password, faces and search are then chosen in the browser (setup.rs) | off |
 //!
 //! Changes made in a browser (favourites, albums, hidden photos, names) go
 //! into the library's shared logs (`.phototek/devices/`), as any device's,
@@ -31,6 +32,7 @@ mod access;
 mod commands;
 mod library;
 mod media;
+mod setup;
 mod upload;
 
 use std::net::SocketAddr;
@@ -55,19 +57,58 @@ fn env_or(name: &str, default: &str) -> String {
 
 #[tokio::main]
 async fn main() {
-    let library_dir = PathBuf::from(env_or("PHOTOTEK_LIBRARY", "/photos"));
+    let mut library_dir = PathBuf::from(env_or("PHOTOTEK_LIBRARY", "/photos"));
     let data_dir = PathBuf::from(env_or("PHOTOTEK_DATA", "/data"));
     let web_dir = PathBuf::from(env_or("PHOTOTEK_WEB", "/web"));
     let port: u16 = env_or("PHOTOTEK_PORT", "8080").parse().unwrap_or(8080);
+    let address = SocketAddr::from(([0, 0, 0, 0], port));
     let scan_every = match env_or("PHOTOTEK_SCAN_EVERY", "30").as_str() {
         "off" => None,
         minutes => Some(minutes.parse().unwrap_or(30)),
     };
-    let faces = env_or("PHOTOTEK_FACES", "0") == "1";
-    let content = env_or("PHOTOTEK_CONTENT", "0") == "1";
-    let password = std::env::var("PHOTOTEK_PASSWORD")
+    let mut faces = env_or("PHOTOTEK_FACES", "0") == "1";
+    let mut content = env_or("PHOTOTEK_CONTENT", "0") == "1";
+    let mut password = std::env::var("PHOTOTEK_PASSWORD")
         .ok()
         .filter(|value| !value.is_empty());
+
+    // Settings chosen in the browser instead (NAS packages).
+    let setup = std::env::var("PHOTOTEK_SETUP")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let setup = match setup {
+        None => None,
+        Some(root) => {
+            let settings = setup::Settings::read(&data_dir);
+            let Some(chosen) = settings.library() else {
+                println!("Phototek: no photo folder yet, setup on http://{address}");
+                let setup = Arc::new(setup::Setup {
+                    root,
+                    data_dir,
+                    configured: false,
+                });
+                let index = web_dir.join("index.html");
+                let app = Router::new()
+                    .route("/api/setup", get(setup::get).post(setup::post))
+                    .with_state(setup)
+                    .fallback_service(
+                        ServeDir::new(&web_dir).not_found_service(ServeFile::new(index)),
+                    );
+                serve(address, app).await;
+                return;
+            };
+            library_dir = chosen.to_owned();
+            faces = settings.faces;
+            content = settings.content;
+            password = settings.password.clone().filter(|value| !value.is_empty());
+            Some(Arc::new(setup::Setup {
+                root,
+                data_dir: data_dir.clone(),
+                configured: true,
+            }))
+        }
+    };
 
     let library = match Library::open(library_dir, data_dir, faces, content) {
         Ok(library) => Arc::new(library),
@@ -97,6 +138,12 @@ async fn main() {
                 .route("/api/login", post(access::login))
                 .with_state(access.clone()),
         )
+        .merge(match setup {
+            Some(setup) => Router::new()
+                .route("/api/setup", get(setup::get).post(setup::post))
+                .with_state(setup),
+            None => Router::new(),
+        })
         .layer(middleware::from_fn_with_state(access, access::require))
         // The apps (desktop, mobile) call from their own origin; outside the
         // password check, which preflight requests can't pass.
@@ -107,19 +154,22 @@ async fn main() {
                 .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::RANGE]),
         );
 
-    let address = SocketAddr::from(([0, 0, 0, 0], port));
-    let listener = match tokio::net::TcpListener::bind(address).await {
-        Ok(listener) => listener,
-        Err(e) => {
-            eprintln!("phototek-server: can't listen on port {port}: {e}");
-            std::process::exit(1);
-        }
-    };
     println!(
         "Phototek: {} ({} photos), on http://{address}",
         library.name(),
         library.photo_count()
     );
+    serve(address, app).await;
+}
+
+async fn serve(address: SocketAddr, app: Router) {
+    let listener = match tokio::net::TcpListener::bind(address).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            eprintln!("phototek-server: can't listen on {address}: {e}");
+            std::process::exit(1);
+        }
+    };
     let shutdown = async {
         let _ = tokio::signal::ctrl_c().await;
     };

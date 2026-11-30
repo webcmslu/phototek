@@ -11,6 +11,7 @@
   } from "./lib/api";
   import LibraryView from "./lib/LibraryView.svelte";
   import DemoBanner from "./lib/DemoBanner.svelte";
+  import ServerSetup from "./lib/ServerSetup.svelte";
   import AboutButton from "./lib/AboutButton.svelte";
   import { autoBackup, scheduleBackground, startBackup } from "./lib/phone";
   import { invoke } from "@tauri-apps/api/core";
@@ -32,6 +33,8 @@
   } from "./lib/platform";
 
   let library = $state<LibraryInfo | null>(null);
+  /** In a browser: the server's settings page (setup.rs), first or asked for with `?setup`. */
+  let setup = $state<{ changing: boolean } | null>(null);
   let recents = $state<RecentLibrary[]>([]);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -80,7 +83,7 @@
   onMount(() => {
     // In a browser, the server has one library: open it straight away.
     if (inBrowser) {
-      void open("");
+      void startInBrowser();
       return;
     }
     // The phone app shows a server's library: the last one used, or the
@@ -125,6 +128,23 @@
       unlisten.then((stop) => stop());
     };
   });
+
+  /** A server installed by a NAS package first asks for its photo folder. */
+  async function startInBrowser() {
+    try {
+      const response = await fetch("/api/setup");
+      if (response.ok) {
+        const { needed } = (await response.json()) as { needed: boolean };
+        if (needed || new URLSearchParams(location.search).has("setup")) {
+          setup = { changing: !needed };
+          return;
+        }
+      }
+    } catch {
+      // A server without browser settings.
+    }
+    void open("");
+  }
 
   async function refreshRecents() {
     try {
@@ -181,7 +201,9 @@
 
 <svelte:window oncontextmenu={suppressDefaultMenu} />
 
-{#if library}
+{#if setup}
+  <ServerSetup changing={setup.changing} />
+{:else if library}
   {#key library.path}
     <LibraryView {library} onclose={closeLibrary} />
   {/key}
