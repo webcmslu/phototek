@@ -180,18 +180,20 @@
           {t("Click a photo to leave it out of the video, or to add it.")}
           <span class="note">{tn(chosenPhotos.length, "{n} photo", "{n} photos")} · {length}</span>
         </p>
-        <div class="grid">
-          {#each all as photo (photo.fingerprint)}
-            <button
-              class="tile"
-              class:on={chosen.has(photo.fingerprint)}
-              onclick={() => toggle(photo.fingerprint)}
-              aria-pressed={chosen.has(photo.fingerprint)}
-            >
-              <img src={thumbUrl(photo.fingerprint)} alt="" loading="lazy" draggable="false" />
-              <span class="check" aria-hidden="true">✓</span>
-            </button>
-          {/each}
+        <div class="scroll">
+          <div class="grid">
+            {#each all as photo (photo.fingerprint)}
+              <button
+                class="tile"
+                class:on={chosen.has(photo.fingerprint)}
+                onclick={() => toggle(photo.fingerprint)}
+                aria-pressed={chosen.has(photo.fingerprint)}
+              >
+                <img src={thumbUrl(photo.fingerprint)} alt="" loading="lazy" draggable="false" />
+                <span class="check" aria-hidden="true">✓</span>
+              </button>
+            {/each}
+          </div>
         </div>
       </section>
       <footer>
@@ -295,17 +297,23 @@
     cursor: pointer;
   }
 
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-    gap: 4px;
+  /* The box scrolls, not the grid: a grid of capped height squeezes its
+     rows instead (as PersonCheck). Fixed rows: WebKit doesn't size grid
+     items by aspect-ratio reliably (as ImportDialog). */
+  .scroll {
     max-height: min(56vh, 520px);
     overflow-y: auto;
   }
 
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    grid-auto-rows: 100px;
+    gap: 4px;
+  }
+
   .tile {
     position: relative;
-    aspect-ratio: 1;
     padding: 0;
     border: none;
     background: var(--surface-hover);
