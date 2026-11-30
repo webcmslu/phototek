@@ -39,10 +39,11 @@ COPY src-tauri/build.rs ./
 RUN mkdir -p src && echo "pub fn run() {}" > src/lib.rs && echo "fn main() {}" > src/main.rs
 RUN cargo build --release -p phototek-server
 
-# 3. What runs: the server, the interface and libheif.
+# 3. What runs: the server, the interface, libheif (HEIC) and ffmpeg (a
+# frame of each video for its thumbnail; without it videos have none).
 FROM debian:trixie-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libheif1 ca-certificates \
+    && apt-get install -y --no-install-recommends libheif1 ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=server /app/src-tauri/target/release/phototek-server /usr/local/bin/phototek-server
 COPY --from=web /app/dist /web
