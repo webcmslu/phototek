@@ -33,6 +33,9 @@ const DRIFT_S = SLIDE_S + 1.6;
 const END_S = 3.5;
 const FPS = 30;
 
+/** How long a memory video of this many photos lasts, in seconds. */
+export const memoryVideoSeconds = (photos: number) => TITLE_S + photos * SLIDE_S + END_S;
+
 const SIZES: Record<
   VideoQuality,
   { width: number; height: number; bitrate: number }
@@ -451,7 +454,7 @@ export async function makeMemoryVideo(
   const audio = await audioCodec();
   if (!audio) throw new Error("This computer can't encode sound for videos.");
 
-  const total = TITLE_S + photos.length * SLIDE_S + END_S;
+  const total = memoryVideoSeconds(photos.length);
   const frames = Math.ceil(total * FPS);
 
   // The music comes first: it is quick, and its share of the progress small.
