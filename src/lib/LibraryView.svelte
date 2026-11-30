@@ -2417,12 +2417,14 @@
     {memory}
     onclose={() => (playing = null)}
     onshowall={() => {
+      // `memory` follows `playing`: read it before closing the player.
+      const shown = memory;
       playing = null;
-      openFromCollections(memory.listing, memoryTitle(memory));
+      openFromCollections(shown.listing, memoryTitle(shown));
     }}
     onexport={() => {
-      playing = null;
       exportingMemory = memory;
+      playing = null;
     }}
   />
 {/if}
