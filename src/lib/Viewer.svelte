@@ -448,11 +448,40 @@
   }
 
   function ondblclick(event: MouseEvent) {
+    if (inPhoneApp) return;
     zoomTo(scale > 1 ? 1 : DOUBLE_CLICK_SCALE, event.clientX, event.clientY);
   }
 
   let drag: { pointerId: number; startX: number; startY: number; x: number; y: number } | null =
     null;
+
+  /**
+   * The phone app shows the photo alone, as Apple Photos does: a tap shows
+   * the tools (Back at the top; the filmstrip, ♡, ✨, ⓘ, Edit and Hide at
+   * the bottom), another tap hides them; two taps zoom.
+   */
+  let tools = $state(false);
+  let tap: { pointerId: number; x: number; y: number; at: number } | null = null;
+  let tapTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastTap: { x: number; y: number; at: number } | null = null;
+  const TAP_MS = 280;
+
+  function tapped(clientX: number, clientY: number) {
+    const now = performance.now();
+    if (lastTap && now - lastTap.at < TAP_MS && Math.hypot(clientX - lastTap.x, clientY - lastTap.y) < 40) {
+      // A second tap: zoom in or out there, and leave the tools as they were.
+      clearTimeout(tapTimer);
+      lastTap = null;
+      if (!photo?.video) zoomTo(scale > 1 ? 1 : DOUBLE_CLICK_SCALE, clientX, clientY);
+      return;
+    }
+    lastTap = { x: clientX, y: clientY, at: now };
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => {
+      lastTap = null;
+      tools = !tools;
+    }, TAP_MS);
+  }
 
   // On a touch screen: swipe sideways to the next or previous photo, down
   // to close, and pinch to zoom.
@@ -467,6 +496,8 @@
   function onpointerdown(event: PointerEvent) {
     if (event.pointerType === "touch") {
       touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      tap =
+        touches.size === 1 ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now() } : null;
       stage.setPointerCapture(event.pointerId);
       if (touches.size === 2) {
         pinch = { distance: touchSpread().distance, scale };
@@ -501,6 +532,11 @@
 
   function onpointerup(event: PointerEvent) {
     touches.delete(event.pointerId);
+    if (inPhoneApp && tap?.pointerId === event.pointerId && event.type === "pointerup" && !editing) {
+      const still = Math.hypot(event.clientX - tap.x, event.clientY - tap.y) < 10;
+      if (still && performance.now() - tap.at < 350) tapped(event.clientX, event.clientY);
+    }
+    if (tap?.pointerId === event.pointerId) tap = null;
     if (pinch && touches.size < 2) pinch = null;
     if (swipe?.pointerId === event.pointerId) {
       const dx = event.clientX - swipe.startX;
@@ -650,8 +686,19 @@
 
 <svelte:window {onkeydown} />
 
-<div class="viewer" role="dialog" aria-modal="true" aria-label={t("Photo viewer")}>
+<div class="viewer" class:phone={inPhoneApp} role="dialog" aria-modal="true" aria-label={t("Photo viewer")}>
   <div class="main">
+    {#if inPhoneApp}
+      {#if tools && !editing}
+        <div class="phone-top">
+          <button class="back" onclick={close} aria-label={t("Back")}>‹</button>
+          <div class="phone-title">
+            {#if photo}<strong>{formatDateTime(photo.sortDate)}</strong>{/if}
+            <span>{t("{index} of {count}", { index: index + 1, count: total })}</span>
+          </div>
+        </div>
+      {/if}
+    {:else}
     <div class="bar">
       <button onclick={close} title={t("Close (Esc)")}>‹ {t("Back")}</button>
       <div class="caption">
@@ -719,6 +766,7 @@
       </button>
       <button onclick={() => (showInfo = !showInfo)} aria-pressed={showInfo} title={t("Info (I)")}>ⓘ</button>
     </div>
+    {/if}
 
     <div
       class="stage"
@@ -806,7 +854,55 @@
       {/if}
     </div>
 
-    {#if showStrip && !editing && total > 1}
+    {#if inPhoneApp && tools && !editing}
+      <div class="phone-bottom">
+        <!-- With Info open, the photo above it is small: the buttons only. -->
+        {#if total > 1 && !showInfo}
+          <div class="strip" bind:this={strip}>
+            {#each stripIndices as stripIndex (stripIndex)}
+              {@const item = pages.get(stripIndex)}
+              <button
+                class="thumb"
+                class:current={stripIndex === index}
+                onclick={() => (index = stripIndex)}
+                aria-label={t("Photo {n}", { n: stripIndex + 1 })}
+                aria-current={stripIndex === index}
+              >
+                {#if item}
+                  <img src={thumbUrl(item.fingerprint, "grid")} alt="" draggable="false" loading="lazy" />
+                {/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        <div class="phone-tools">
+          <button
+            onclick={toggleFavorite}
+            disabled={!canEdit || !photo}
+            aria-pressed={photo?.favorite ?? false}
+            aria-label={t("Favorite")}>{photo?.favorite ? "♥" : "♡"}</button
+          >
+          <button
+            class="wand"
+            class:busy={enhancing}
+            onclick={toggleEnhance}
+            disabled={!canEdit || !photo || photo.video || enhancing}
+            aria-pressed={!!photo?.edit?.enhance}
+            aria-label={t("Enhance")}>✨</button
+          >
+          <button onclick={() => (showInfo = !showInfo)} aria-pressed={showInfo} aria-label={t("Info")}>ⓘ</button>
+          {#if photo?.liveVideo}
+            <button onclick={togglePlay} aria-pressed={livePlaying}>LIVE</button>
+          {/if}
+          <button onclick={startEditing} disabled={!canEdit || !photo || photo.video}>{t("Edit")}</button>
+          <button onclick={toggleHidden} disabled={!canEdit || !photo}>
+            {showingHidden ? t("Unhide") : t("Hide")}
+          </button>
+        </div>
+      </div>
+    {/if}
+
+    {#if !inPhoneApp && showStrip && !editing && total > 1}
       <div class="strip" bind:this={strip}>
         {#each stripIndices as stripIndex (stripIndex)}
           {@const item = pages.get(stripIndex)}
@@ -960,14 +1056,17 @@
               ></button>
             {/each}
           </dd>
-          <dd>
-            <button
-              class="reveal"
-              onclick={() => photo && revealPhoto(pages.libraryPath, photo.relPath).catch(() => {})}
-            >
-              {REVEAL_LABEL}
-            </button>
-          </dd>
+          <!-- A phone can't show the NAS's files. -->
+          {#if !inPhoneApp}
+            <dd>
+              <button
+                class="reveal"
+                onclick={() => photo && revealPhoto(pages.libraryPath, photo.relPath).catch(() => {})}
+              >
+                {REVEAL_LABEL}
+              </button>
+            </dd>
+          {/if}
         {/if}
         {#if details && details.relPath === photo?.relPath}
           <dt>{t("Date")}</dt>
@@ -1473,5 +1572,133 @@
 
   .reveal:hover {
     text-decoration: underline;
+  }
+
+  /* The phone app: the photo alone, the tools over it when tapped, and Info
+     or Edit as a panel under the photo. */
+  .viewer.phone {
+    flex-direction: column;
+  }
+
+  .phone .main {
+    position: relative;
+    min-height: 0;
+  }
+
+  .phone-top,
+  .phone-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    background: rgb(20 20 22 / 0.82);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+
+  .phone-top {
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 12px;
+  }
+
+  .phone-top .back {
+    width: 40px;
+    height: 40px;
+    border: none;
+    background: none;
+    color: inherit;
+    font-size: 30px;
+    line-height: 1;
+  }
+
+  .phone-title {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    text-align: center;
+    margin-right: 44px;
+  }
+
+  .phone-title strong {
+    font-size: 14px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .phone-title span {
+    font-size: 12px;
+    color: #a0a0a8;
+  }
+
+  .phone-bottom {
+    bottom: 0;
+  }
+
+  .phone-bottom .strip {
+    background: none;
+  }
+
+  .phone-tools {
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    padding: 8px 8px 10px;
+  }
+
+  .phone-tools button {
+    min-width: 44px;
+    height: 40px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+    font-size: 16px;
+  }
+
+  .phone-tools button[aria-pressed="true"] {
+    background: #3a3a3d;
+  }
+
+  .phone-tools button.wand {
+    filter: grayscale(1);
+    opacity: 0.7;
+  }
+
+  .phone-tools button.wand[aria-pressed="true"] {
+    filter: none;
+    opacity: 1;
+    background: rgb(255 204 0 / 0.22);
+  }
+
+  .phone-tools button:disabled {
+    opacity: 0.35;
+  }
+
+  .phone aside {
+    width: auto;
+    max-height: 48%;
+    flex: none;
+    border-left: none;
+    border-top: 1px solid #3d3d42;
+    border-radius: 14px 14px 0 0;
+  }
+
+  .phone .nav {
+    display: none;
+  }
+
+  /* Cancel and Done stay in sight while the tools scroll. */
+  .phone aside.edit .buttons.end {
+    position: sticky;
+    bottom: -16px;
+    margin: 0 -16px;
+    padding: 10px 16px;
+    background: #1c1c1e;
+    border-top: 1px solid #3d3d42;
   }
 </style>
