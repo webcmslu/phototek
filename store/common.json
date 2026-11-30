@@ -8,7 +8,7 @@
     "homeScreenName": "Phototek",
     "bundleId": "lu.webcms.phototek",
     "appleId": null,
-    "sku": "phototek",
+    "sku": "lu.webcms.phototek",
     "primaryLocale": "en",
     "locales": [
       "en",
@@ -61,7 +61,14 @@
     ],
     "notes": "Phototek shows the photo library kept on the user's own NAS (network storage at home), through the free Phototek server that runs on it (Docker image ghcr.io/webcmslu/phototek-server). The app has no account and no cloud: it talks only to the server the user types in.\n\nTo review it, tap “Try the demo” on the first screen: the app connects to our demo server (https://demo-phototek.webcms.lu), which holds 163 public-domain sample photos.\n\nThen: browse the timeline, open a photo and swipe between photos, pinch to zoom, open Collections for the trips, the map, and search for “beach” or “dog”.\n\nIn-app purchase: Phototek Plus (lu.webcms.phototek.plus, non-consumable) unlocks backing up the phone to the server, freeing up space, and playing memories. Tap a memory in Collections, or Settings → This phone → Back Up Now, to see the purchase sheet with Buy and Restore Purchase. After buying with the sandbox account, the memory plays. Back Up Now then runs, but the demo server keeps its sample library read-only, so it answers that the photos can't be stored there: backing up is meant for the user's own NAS.\n\nThe app uses plain HTTP because home NAS servers have no certificate; NSAllowsArbitraryLoads is set for that reason only (also to reach the NAS through a VPN such as Tailscale, whose addresses iOS does not count as local)."
   },
-  "inAppPurchases": [],
+  "inAppPurchases": [
+    {
+      "productId": "lu.webcms.phototek.plus",
+      "type": "Non-Consumable (App Store) / one-time product (Play)",
+      "price": "€9.99 (to confirm)",
+      "note": "Reference name \"Phototek Plus\". Display name \"Phototek Plus\" (en, fr, de). Description en: \"Back up the phone, free up space, memories.\" fr: \"Sauvegarde du téléphone, espace libéré, souvenirs.\" de: \"Telefon sichern, Speicher freigeben, Erinnerungen.\" Review screenshot: the Plus sheet. Family Sharing: to decide (can't be turned off again)."
+    }
+  ],
   "appPrivacy": {
     "summary": "Data Not Collected",
     "answers": [
