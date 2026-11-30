@@ -55,6 +55,8 @@ export function memoryTitle(memory: Memory): string {
       return seasonName(memory);
     case "year":
       return t("Best of {year}", { year: String(yearOf(memory.fromDay)) });
+    case "described":
+      return memory.title ?? "";
   }
 }
 
@@ -84,6 +86,8 @@ export function memorySubtitle(memory: Memory, today: number): string {
       return months(memory.fromDay, memory.toDay);
     case "year":
       return t("Year in review");
+    case "described":
+      return months(memory.fromDay, memory.toDay);
   }
 }
 

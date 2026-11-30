@@ -999,7 +999,16 @@ export function similarGroups(path: string): Promise<SimilarGroup[]> {
 // --- Collections -----------------------------------------------------------------
 
 /** Mirrors `MemoryKind` in src-tauri/core/src/collections.rs. */
-export type MemoryKind = "trip" | "event" | "onThisDay" | "person" | "together" | "season" | "year";
+export type MemoryKind =
+  | "trip"
+  | "event"
+  | "onThisDay"
+  | "person"
+  | "together"
+  | "season"
+  | "year"
+  /** Made from what the user wrote. */
+  | "described";
 
 /** Mirrors `Memory` in src-tauri/core/src/collections.rs. */
 export interface Memory {
@@ -1020,6 +1029,36 @@ export interface Memory {
   /** All its photos, which `listing` shows. */
   count: number;
   listing: Listing;
+  /** The music style it asks for; any when absent. */
+  music?: "pads" | "light";
+}
+
+/** What a part of a described memory was taken for. */
+export type Sense = "place" | "person" | "date" | "thing" | "event" | "mood";
+
+export interface Described {
+  /** Null when nothing was understood, or no photo matches. */
+  memory: Memory | null;
+  understood: { text: string; sense: Sense }[];
+  /** It names things in the photos, but search by content hasn't looked at any yet. */
+  needsContent: boolean;
+}
+
+/** The memory a description asks for ("Metz with Marie, summer 2023"), see describe.rs. */
+export function describeMemory(path: string, text: string, today: number): Promise<Described> {
+  return invoke("describe_memory", { path, text, today });
+}
+
+export interface MemoryIdeas {
+  /** The places photographed on the most days, and for each the year it was most. */
+  places: string[];
+  years: number[];
+  /** The people seen on the most days. */
+  people: string[];
+}
+
+export function memoryIdeas(path: string): Promise<MemoryIdeas> {
+  return invoke("memory_ideas", { path });
 }
 
 export interface Trip {

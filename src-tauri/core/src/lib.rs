@@ -5,6 +5,7 @@
 pub mod clip;
 pub mod collections;
 pub mod db;
+pub mod describe;
 pub mod duplicates;
 pub mod enhance;
 pub mod export;

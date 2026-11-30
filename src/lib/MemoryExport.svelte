@@ -105,6 +105,7 @@
       const photos = $state.snapshot(chosenPhotos);
       const bytes = await makeMemoryVideo({
         memoryId: memory.id,
+        music: memory.music,
         title,
         subtitle: memorySubtitle(memory, todayDay()),
         cover: memory.cover,

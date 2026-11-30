@@ -691,6 +691,17 @@ const de: Record<string, string> = {
   "Change…": "Ändern …",
   "Connect to a Phototek server…": "Mit einem Phototek-Server verbinden …",
   "Phototek servers": "Phototek-Server",
+  "Create a Memory Movie": "Einen Erinnerungsfilm erstellen",
+  "With just a description": "Mit nur einer Beschreibung",
+  "Moments in {place}": "Momente in {place}",
+  "{person} over the years": "{person} im Lauf der Jahre",
+  "{place} in {year}, with a gentle song": "{place} {year}, mit einem sanften Lied",
+  "Name a place, a person, a date or something in the photos.": "Nenne einen Ort, eine Person, ein Datum oder etwas auf den Fotos.",
+  "Finding what the photos show needs search by content: turn it on in Settings.": "Um zu finden, was die Fotos zeigen, braucht es die Suche nach Inhalt: Schalte sie in den Einstellungen ein.",
+  "No photos match all of that. Try with fewer words.": "Keine Fotos passen zu allem. Versuche es mit weniger Wörtern.",
+  "Describe a memory…": "Beschreibe eine Erinnerung…",
+  "Create": "Erstellen",
+  "For example: “Metz with Marie, summer 2023, with a sentimental song”": "Zum Beispiel: „Metz mit Marie, Sommer 2023, mit einem gefühlvollen Lied“",
 };
 
 export default de;

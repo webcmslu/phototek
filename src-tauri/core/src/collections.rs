@@ -23,6 +23,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use crate::db::{self, Listing, Only, DAY_MS};
+use crate::describe;
 
 /// A day is away from home beyond this distance.
 const AWAY_KM: f64 = 80.0;
@@ -169,6 +170,8 @@ pub enum MemoryKind {
     Together,
     Season,
     Year,
+    /// Made from what the user wrote (see describe.rs).
+    Described,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -191,6 +194,9 @@ pub struct Memory {
     /// All its photos, which `listing` shows.
     pub count: u32,
     pub listing: Listing,
+    /// The music style it asks for ("pads" or "light"); any when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub music: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -272,6 +278,210 @@ pub fn collections(conn: &Connection, today: i64) -> rusqlite::Result<Collection
     (collections.hidden, collections.duplicates) = db::hidden_and_duplicates(conn)?;
     collections.pets = pets(conn)?;
     Ok(collections)
+}
+
+/// A memory made from a description, and what was understood of it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Described {
+    /// None when nothing was understood, or no photo matches.
+    pub memory: Option<Memory>,
+    /// The parts understood, as written, and what each was taken for.
+    pub understood: Vec<Understood>,
+    /// It names things the photos show, but search by content hasn't
+    /// looked at any photo yet.
+    pub needs_content: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Understood {
+    pub text: String,
+    pub sense: describe::Sense,
+}
+
+/// The most photos a described memory lists (it plays a few dozen of them).
+const DESCRIBED_LISTED: usize = 5000;
+
+/// The memory `text` describes: the photos of the places, people, dates,
+/// things and events it names (all of them), with the music it asks for.
+pub fn describe(conn: &Connection, text: &str, today: i64) -> rusqlite::Result<Described> {
+    let library = Library::load(conn)?;
+    let mut places: Vec<String> = Vec::new();
+    let mut folders: Vec<String> = Vec::new();
+    {
+        let mut seen = HashSet::new();
+        let mut seen_folders = HashSet::new();
+        for shot in &library.shots {
+            for place in [&shot.town, &shot.country].into_iter().flatten() {
+                if seen.insert(place.as_str()) {
+                    places.push(place.clone());
+                }
+            }
+            if seen_folders.insert(shot.folder.as_str()) {
+                folders.push(shot.folder.clone());
+            }
+        }
+    }
+    let read = describe::read(text, &places, &library.names, &folders, year_of(today));
+    let understood = read
+        .understood
+        .iter()
+        .map(|(text, sense)| Understood {
+            text: text.clone(),
+            sense: *sense,
+        })
+        .collect();
+    if read.is_empty() {
+        return Ok(Described {
+            memory: None,
+            understood,
+            needs_content: false,
+        });
+    }
+
+    // What the photos show: from search by content, when it is on.
+    let needs_content = !read.things.is_empty()
+        && conn
+            .query_row("SELECT EXISTS (SELECT 1 FROM content.tag)", [], |row| {
+                row.get::<_, bool>(0)
+            })
+            .map_or(true, |any| !any);
+    let showing: HashSet<String> = if read.things.is_empty() {
+        HashSet::new()
+    } else {
+        let sql = format!(
+            "SELECT fingerprint FROM photos WHERE {}",
+            crate::clip::condition(&read.things)
+        );
+        match conn.prepare(&sql) {
+            Ok(mut stmt) => stmt
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<_>>()?,
+            // No content database yet: nothing shows anything.
+            Err(_) => HashSet::new(),
+        }
+    };
+    let wanted_places: Vec<&str> = read.places.iter().map(|&i| places[i].as_str()).collect();
+    let people: Vec<u32> = read.people.iter().map(|&i| i as u32).collect();
+    let matches = |shot: &Shot, everyone: bool| {
+        let date = date_of(shot.day);
+        (wanted_places.is_empty()
+            || [&shot.town, &shot.country]
+                .into_iter()
+                .flatten()
+                .any(|place| wanted_places.contains(&place.as_str())))
+            && (people.is_empty()
+                || if everyone {
+                    people.iter().all(|p| shot.people.contains(p))
+                } else {
+                    people.iter().any(|p| shot.people.contains(p))
+                })
+            && (read.years.is_empty() || read.years.contains(&date.year()))
+            && (read.months.is_empty() || read.months.contains(&date.month()))
+            && (read.holidays.is_empty()
+                || read
+                    .holidays
+                    .iter()
+                    .any(|&(from, to)| (from..=to).contains(&(date.month(), date.day()))))
+            && (read.things.is_empty() || showing.contains(&shot.fingerprint))
+            && (read.events.is_empty() || {
+                let folder = describe::words(&shot.folder);
+                read.events.iter().any(|word| folder.contains(word))
+            })
+    };
+    let select = |everyone: bool| -> Vec<usize> {
+        (0..library.shots.len())
+            .filter(|&i| matches(&library.shots[i], everyone))
+            .collect()
+    };
+    // Several people: the photos of them together, or else of any of them.
+    let mut shots = select(true);
+    if people.len() > 1 && shots.len() < 12 {
+        shots = select(false);
+    }
+    if shots.is_empty() {
+        return Ok(Described {
+            memory: None,
+            understood,
+            needs_content,
+        });
+    }
+    let fingerprints = shots
+        .iter()
+        .take(DESCRIBED_LISTED)
+        .map(|&i| library.shots[i].fingerprint.clone())
+        .collect();
+    let folded = crate::clip::fold(text.trim());
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in folded.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    let title: String = text.trim().chars().take(80).collect();
+    let mut memory = library.memory(
+        format!("described-{hash:016x}"),
+        MemoryKind::Described,
+        Some(title),
+        &shots,
+        Listing::Picked { fingerprints },
+    );
+    memory.music = read.mood.map(describe::Mood::style);
+    Ok(Described {
+        memory: Some(memory),
+        understood,
+        needs_content,
+    })
+}
+
+/// Ideas of memories to describe, from the library: the places with the most
+/// days photographed and the people seen most. The page words them.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryIdeas {
+    pub places: Vec<String>,
+    pub people: Vec<String>,
+    /// For each place, the year it was photographed most.
+    pub years: Vec<i32>,
+}
+
+pub fn memory_ideas(conn: &Connection) -> rusqlite::Result<MemoryIdeas> {
+    let library = Library::load(conn)?;
+    // Days photographed per town, and per town and year.
+    let mut days: HashMap<&str, HashSet<i64>> = HashMap::new();
+    let mut by_year: HashMap<(&str, i32), usize> = HashMap::new();
+    let mut seen: HashMap<u32, HashSet<i64>> = HashMap::new();
+    for shot in &library.shots {
+        if let Some(town) = shot.town.as_deref() {
+            if days.entry(town).or_default().insert(shot.day) {
+                *by_year.entry((town, year_of(shot.day))).or_default() += 1;
+            }
+        }
+        for &person in &shot.people {
+            seen.entry(person).or_default().insert(shot.day);
+        }
+    }
+    let mut towns: Vec<(&str, usize)> = days.iter().map(|(t, d)| (*t, d.len())).collect();
+    towns.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    towns.truncate(6);
+    let mut people: Vec<(u32, usize)> = seen.iter().map(|(p, d)| (*p, d.len())).collect();
+    people.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    people.truncate(6);
+    Ok(MemoryIdeas {
+        years: towns
+            .iter()
+            .map(|(town, _)| {
+                by_year
+                    .iter()
+                    .filter(|((t, _), _)| t == town)
+                    .max_by_key(|((_, year), count)| (**count, *year))
+                    .map_or(0, |((_, year), _)| *year)
+            })
+            .collect(),
+        places: towns.into_iter().map(|(town, _)| town.to_owned()).collect(),
+        people: people
+            .into_iter()
+            .map(|(person, _)| library.names[person as usize].clone())
+            .collect(),
+    })
 }
 
 struct Library {
@@ -584,6 +794,7 @@ impl Library {
                 .collect(),
             count: shots.len() as u32,
             listing,
+            music: None,
         }
     }
 
@@ -1255,7 +1466,7 @@ fn pick_today(memories: &[Memory], today: i64, taken: &[usize]) -> Vec<usize> {
         MemoryKind::Trip | MemoryKind::Event => 3,
         MemoryKind::Person => 2,
         MemoryKind::Together | MemoryKind::Season | MemoryKind::Year => 1,
-        MemoryKind::OnThisDay => 0,
+        MemoryKind::OnThisDay | MemoryKind::Described => 0,
     };
     let mut keyed: Vec<(f64, usize)> = memories
         .iter()
@@ -1655,6 +1866,42 @@ mod tests {
 
     /// Prints the collections of a real library: set PHOTOTEK_COLLECTIONS to
     /// the folder that holds its index.db and faces.db.
+    #[test]
+    fn described_memories_of_a_real_library() {
+        // PHOTOTEK_COLLECTIONS=<dir> PHOTOTEK_DESCRIBE="Metz|Marie summer 2023|…"
+        let (Ok(dir), Ok(texts)) = (
+            std::env::var("PHOTOTEK_COLLECTIONS"),
+            std::env::var("PHOTOTEK_DESCRIBE"),
+        ) else {
+            return;
+        };
+        let conn = db::open(&std::path::Path::new(&dir).join("index.db")).unwrap();
+        let today = days_from_date(chrono::Local::now().date_naive());
+        println!("ideas: {:?}", memory_ideas(&conn).unwrap());
+        for text in texts.split('|') {
+            let started = std::time::Instant::now();
+            let found = describe(&conn, text, today).unwrap();
+            let understood: Vec<String> = found
+                .understood
+                .iter()
+                .map(|u| format!("{}={:?}", u.text, u.sense))
+                .collect();
+            print!("{text:?} in {:?}: {understood:?}", started.elapsed());
+            match found.memory {
+                Some(m) => println!(
+                    " → {} → {}, {} of {}, music {:?}, people {:?}",
+                    date_of(m.from_day),
+                    date_of(m.to_day),
+                    m.photos.len(),
+                    m.count,
+                    m.music,
+                    m.people
+                ),
+                None => println!(" → no memory"),
+            }
+        }
+    }
+
     #[test]
     fn collections_of_a_real_library() {
         let Ok(dir) = std::env::var("PHOTOTEK_COLLECTIONS") else {

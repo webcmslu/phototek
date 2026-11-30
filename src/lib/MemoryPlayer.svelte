@@ -136,7 +136,7 @@
   /** Starts the music; without sound (no audio device) the memory plays on silently. */
   function startMusic() {
     try {
-      music = playMusic(memory.id);
+      music = playMusic(memory.id, memory.music);
     } catch {
       music = null;
     }

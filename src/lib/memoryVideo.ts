@@ -7,13 +7,15 @@
 import { ArrayBufferTarget, Muxer } from "mp4-muxer";
 import { photoUrl, thumbUrl, type PhotoItem } from "./api";
 import { NO_EDIT, type Edit } from "./edit";
-import { renderMusic } from "./memories";
+import { renderMusic, type MusicStyle } from "./memories";
 
 export type VideoQuality = "high" | "small";
 
 export interface VideoRequest {
   /** Seeds the music, as in the player. */
   memoryId: string;
+  /** The music style the memory asks for; any when absent. */
+  music?: MusicStyle;
   title: string;
   subtitle: string;
   cover: string;
@@ -458,7 +460,7 @@ export async function makeMemoryVideo(
   const frames = Math.ceil(total * FPS);
 
   // The music comes first: it is quick, and its share of the progress small.
-  const music = await renderMusic(request.memoryId, total);
+  const music = await renderMusic(request.memoryId, total, request.music);
   signal.throwIfAborted();
 
   const target = new ArrayBufferTarget();

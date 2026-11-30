@@ -249,6 +249,16 @@ fn run(library: &Library, command: &str, args: Value) -> Result<Value, String> {
             let a: TodayArgs = parse(args)?;
             answer(collections::collections(&index()?, a.today).map_err(failed)?)
         }
+        "describe_memory" => {
+            #[derive(Deserialize)]
+            struct Args {
+                text: String,
+                today: i64,
+            }
+            let a: Args = parse(args)?;
+            answer(collections::describe(&index()?, &a.text, a.today).map_err(failed)?)
+        }
+        "memory_ideas" => answer(collections::memory_ideas(&index()?).map_err(failed)?),
         "similar_groups" => answer(similar::groups(&index()?).map_err(failed)?),
         "duplicate_groups" => answer(duplicates::groups(&index()?).map_err(failed)?),
         "parked_duplicates" => Ok(json!(0)),

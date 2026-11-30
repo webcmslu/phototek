@@ -46,6 +46,8 @@
   import { memorySubtitle, memoryTitle } from "./memories";
   import { showMenu } from "./contextMenu";
   import HomeDialog from "./HomeDialog.svelte";
+  import DescribeMemory from "./DescribeMemory.svelte";
+  import { hasPlus } from "./plus.svelte";
 
   interface Props {
     libraryPath: string;
@@ -67,6 +69,8 @@
 
   /** The whole page, or all the memories, or all the trips. */
   let page = $state<"home" | "memories" | "trips">("home");
+  /** "Create a Memory Movie" is open. */
+  let describing = $state(false);
   const today = todayDay();
   let data = $state.raw<Collections | null>(null);
   let everyone = $state.raw<Person[]>([]);
@@ -217,6 +221,22 @@
   </button>
 {/snippet}
 
+{#snippet createCard(large: boolean)}
+  <button
+    class="memory create"
+    class:large
+    onclick={() => {
+      if (hasPlus("memories")) describing = true;
+    }}
+  >
+    <span class="create-spark" aria-hidden="true">✨</span>
+    <span class="memory-text">
+      <span class="memory-title">{t("Create a Memory Movie")}</span>
+      <span class="memory-subtitle">{t("With just a description")}</span>
+    </span>
+  </button>
+{/snippet}
+
 {#snippet tripCard(trip: Trip, wide: boolean)}
   {@const memory = tripMemory(trip)}
   <div class="trip" class:wide>
@@ -253,6 +273,7 @@
     {#each byYear(data.memories) as [year, memories] (year)}
       <h3 class="year">{year}</h3>
       <div class="grid memories-grid">
+        {#if year === byYear(data.memories)[0][0]}{@render createCard(false)}{/if}
         {#each memories as memory (memory.id)}{@render memoryCard(memory, false)}{/each}
       </div>
     {/each}
@@ -264,11 +285,12 @@
       </div>
     {/each}
   {:else}
-    {#if todays.length > 0}
+    {#if data.memories.length > 0}
       <section>
         {@render header(t("Memories"), () => (page = "memories"))}
         <div class="row-wrap">
           <div class="row">
+            {@render createCard(true)}
             {#each todays as memory (memory.id)}{@render memoryCard(memory, true)}{/each}
           </div>
           {@render scroller()}
@@ -465,6 +487,17 @@
   {/if}
 </div>
 
+{#if describing}
+  <DescribeMemory
+    {libraryPath}
+    onclose={() => (describing = false)}
+    onplay={(memory) => {
+      describing = false;
+      onplay(memory);
+    }}
+  />
+{/if}
+
 {#if settingHome && data}
   <HomeDialog
     {libraryPath}
@@ -599,6 +632,25 @@
   .memory.large {
     width: 280px;
     height: 370px;
+  }
+  .memory.create {
+    border: none;
+    color: #fff;
+    background:
+      radial-gradient(120% 70% at 0% 0%, #e9a66c 0%, transparent 60%),
+      radial-gradient(120% 70% at 100% 50%, #b49ad8 0%, transparent 60%),
+      linear-gradient(170deg, #e7a36b 0%, #d58c9a 40%, #a88bd0 70%, #3d4fa8 100%);
+  }
+  .memory.create::after {
+    background: linear-gradient(transparent, rgb(40 40 100 / 0.35));
+  }
+  .create-spark {
+    position: absolute;
+    top: 38%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 54px;
+    filter: drop-shadow(0 4px 14px rgb(0 0 0 / 0.18));
   }
   .memory:hover {
     transform: scale(1.02);

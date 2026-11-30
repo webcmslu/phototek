@@ -979,6 +979,26 @@ fn collections(
     collections::collections(&open_index(&state, &path)?, today).map_err(|e| e.to_string())
 }
 
+/// The memory a description asks for ("Metz with Marie, summer 2023").
+#[tauri::command(async)]
+fn describe_memory(
+    path: String,
+    text: String,
+    today: i64,
+    state: State<'_, AppState>,
+) -> Result<collections::Described, String> {
+    collections::describe(&open_index(&state, &path)?, &text, today).map_err(|e| e.to_string())
+}
+
+/// Places and people to suggest memories of.
+#[tauri::command(async)]
+fn memory_ideas(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<collections::MemoryIdeas, String> {
+    collections::memory_ideas(&open_index(&state, &path)?).map_err(|e| e.to_string())
+}
+
 /// The open library, if it is `path` and can take changes right now.
 fn editable_library(state: &AppState, path: &str) -> Result<OpenLibrary, String> {
     let open = state.open_library.lock().unwrap().clone();
@@ -1736,6 +1756,8 @@ pub fn run() {
             release_asset_suffix,
             folders,
             collections,
+            describe_memory,
+            memory_ideas,
             photo_details,
             photo_shooting,
             gear_options,
