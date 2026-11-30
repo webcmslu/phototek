@@ -11,7 +11,7 @@
 -->
 <script lang="ts">
   import { errorText, t, tn } from "./i18n";
-  import { appWindow as getCurrentWindow } from "./platform";
+  import { appWindow as getCurrentWindow, inPhoneApp } from "./platform";
   import {
     applyEditToOriginal,
     autoEnhance,
@@ -704,13 +704,16 @@
           LIVE
         </button>
       {/if}
-      <button onclick={() => zoomTo(scale / 1.5)} disabled={scale <= 1} title={t("Zoom out (-)")}>−</button>
-      <button
-        onclick={() => zoomTo(scale * 1.5)}
-        disabled={scale >= MAX_SCALE || photo?.video}
-        title={t("Zoom in (+)")}>+</button
-      >
-      <button onclick={toggleFullscreen} title={t("Full screen (F)")}>⛶</button>
+      <!-- On a phone, two fingers zoom and the app is already full screen. -->
+      {#if !inPhoneApp}
+        <button onclick={() => zoomTo(scale / 1.5)} disabled={scale <= 1} title={t("Zoom out (-)")}>−</button>
+        <button
+          onclick={() => zoomTo(scale * 1.5)}
+          disabled={scale >= MAX_SCALE || photo?.video}
+          title={t("Zoom in (+)")}>+</button
+        >
+        <button onclick={toggleFullscreen} title={t("Full screen (F)")}>⛶</button>
+      {/if}
       <button onclick={() => (showStrip = !showStrip)} aria-pressed={showStrip} title={t("Filmstrip (T)")}>
         ▭▭▭
       </button>
@@ -1061,6 +1064,8 @@
 
   .bar {
     display: flex;
+    /* A second line where the buttons don't fit (phones). */
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     padding: 8px 12px;
@@ -1068,6 +1073,7 @@
   }
 
   .bar button {
+    white-space: nowrap;
     min-width: 32px;
     padding: 4px 10px;
     border: none;

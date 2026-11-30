@@ -100,6 +100,10 @@ export function appWindow(): {
   setFullscreen: (on: boolean) => Promise<void>;
 } {
   if (!noDesktop) return getCurrentWindow();
+  // The phone app always fills the screen. WebKit's own full screen mode
+  // there showed a "tauri://localhost is in full screen" banner and left a
+  // gap at the top of the page after it ended.
+  if (inPhoneApp) return { isFullscreen: async () => true, setFullscreen: async () => {} };
   return {
     isFullscreen: async () => document.fullscreenElement !== null,
     setFullscreen: async (on) => {
