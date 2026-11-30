@@ -444,7 +444,7 @@
     flex-direction: column;
     gap: 14px;
     width: min(960px, calc(100vw - 48px));
-    max-height: calc(100vh - 64px);
+    max-height: calc(100dvh - 64px - var(--safe-top) - var(--safe-bottom));
     padding: 20px 24px;
     border-radius: 14px;
     background: var(--surface);

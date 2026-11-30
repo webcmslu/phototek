@@ -5,6 +5,7 @@
   the other choices leave.
 -->
 <script lang="ts">
+  import { onScreen } from "./onScreen";
   import { gearOptions, type Gear, type GearOptions, type Listing } from "./api";
   import { t } from "./i18n";
   import { cameraName, formatNumber } from "./format";
@@ -86,7 +87,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="panel" role="dialog" tabindex="-1" aria-label={t("Camera and lens")} onclick={(event) => event.stopPropagation()}>
+<div class="panel" use:onScreen role="dialog" tabindex="-1" aria-label={t("Camera and lens")} onclick={(event) => event.stopPropagation()}>
   {#if failed}
     <p class="note">{t("The camera filter can't be shown right now.")}</p>
   {:else if !options}

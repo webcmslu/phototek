@@ -309,9 +309,14 @@
     align-self: center;
   }
 
-  h2:hover .play,
   .play:focus-visible {
     opacity: 1;
+  }
+
+  @media (hover: hover) {
+    h2:hover .play {
+      opacity: 1;
+    }
   }
 
   .play:hover {

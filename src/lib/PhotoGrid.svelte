@@ -746,9 +746,14 @@
     align-self: center;
   }
 
-  h2:hover .play,
   .play:focus-visible {
     opacity: 1;
+  }
+
+  @media (hover: hover) {
+    h2:hover .play {
+      opacity: 1;
+    }
   }
 
   .play:hover {
@@ -863,10 +868,23 @@
     opacity: 0;
   }
 
-  .cell:hover .check,
   .check:focus-visible,
   .cell.selected .check {
     opacity: 1;
+  }
+
+  /* Touch screens: a tap anywhere on a photo opens it (or toggles it while
+     a selection is under way), so the invisible circle mustn't catch taps. */
+  @media (hover: none) {
+    .check {
+      pointer-events: none;
+    }
+  }
+
+  @media (hover: hover) {
+    .cell:hover .check {
+      opacity: 1;
+    }
   }
 
   .cell.selected .check {

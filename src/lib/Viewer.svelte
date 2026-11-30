@@ -1045,6 +1045,9 @@
     inset: 0;
     z-index: 10;
     display: flex;
+    /* Clear of the phone's notch and home indicator (0 on computers). */
+    box-sizing: border-box;
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
     background: #000;
     color: #f2f2f4;
   }
@@ -1168,8 +1171,10 @@
     cursor: pointer;
   }
 
-  .thumb:hover {
-    opacity: 0.9;
+  @media (hover: hover) {
+    .thumb:hover {
+      opacity: 0.9;
+    }
   }
 
   .thumb.current {
@@ -1254,9 +1259,14 @@
     transition: opacity 0.15s;
   }
 
-  .stage:hover .nav,
   .nav:focus-visible {
     opacity: 1;
+  }
+
+  @media (hover: hover) {
+    .stage:hover .nav {
+      opacity: 1;
+    }
   }
 
   .previous {

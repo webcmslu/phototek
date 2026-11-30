@@ -504,9 +504,14 @@
     transition: opacity 0.15s;
   }
 
-  li:hover .hide,
   .hide:focus-visible {
     opacity: 1;
+  }
+
+  @media (hover: hover) {
+    li:hover .hide {
+      opacity: 1;
+    }
   }
 
   /* The heart, at the top left of a card: always shown once on. */
@@ -540,10 +545,15 @@
     fill: currentColor;
   }
 
-  li:hover .heart,
   .heart:focus-visible,
   .heart.on {
     opacity: 1;
+  }
+
+  @media (hover: hover) {
+    li:hover .heart {
+      opacity: 1;
+    }
   }
 
   .hide:hover {

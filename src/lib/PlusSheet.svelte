@@ -102,13 +102,15 @@
     align-items: flex-end;
     justify-content: center;
     background: rgb(0 0 0 / 0.45);
+    /* A bottom sheet runs to the screen's edge, under the home indicator. */
+    padding: 0;
   }
 
   .sheet {
     position: relative;
     width: min(480px, 100vw);
     box-sizing: border-box;
-    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px - var(--safe-top));
     overflow-y: auto;
     padding: 28px 22px calc(20px + env(safe-area-inset-bottom));
     border-radius: 18px 18px 0 0;

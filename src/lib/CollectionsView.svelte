@@ -565,8 +565,10 @@
   .arrow.right {
     right: -14px;
   }
-  .row-wrap:hover .arrow {
-    opacity: 1;
+  @media (hover: hover) {
+    .row-wrap:hover .arrow {
+      opacity: 1;
+    }
   }
 
   button.memory,
@@ -665,8 +667,10 @@
   .trip-play path {
     fill: #fff;
   }
-  .memory:hover .play {
-    opacity: 1;
+  @media (hover: hover) {
+    .memory:hover .play {
+      opacity: 1;
+    }
   }
 
   .tile,

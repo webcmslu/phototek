@@ -594,9 +594,9 @@
 
   .progress {
     position: absolute;
-    top: 14px;
-    left: 20px;
-    right: 20px;
+    top: calc(14px + var(--safe-top));
+    left: calc(20px + var(--safe-left));
+    right: calc(20px + var(--safe-right));
     display: flex;
     gap: 3px;
     transition: opacity 0.4s;
@@ -634,7 +634,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 40px 20px 18px;
+    padding: 40px calc(20px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(20px + var(--safe-left));
     background: linear-gradient(transparent, rgb(0 0 0 / 0.55));
     transition: opacity 0.4s;
   }

@@ -107,7 +107,7 @@
 
   .box {
     width: min(760px, calc(100vw - 32px));
-    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom));
     overflow-y: auto;
     border-radius: 14px;
     background: var(--surface);

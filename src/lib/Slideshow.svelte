@@ -377,7 +377,7 @@
   .controls {
     position: absolute;
     left: 50%;
-    bottom: 28px;
+    bottom: calc(28px + var(--safe-bottom));
     display: flex;
     gap: 6px;
     padding: 6px;

@@ -96,9 +96,11 @@
     color: #fff;
     opacity: 0.7;
   }
-  .close:hover {
-    opacity: 1;
-    background: rgb(255 255 255 / 0.12);
+  @media (hover: hover) {
+    .close:hover {
+      opacity: 1;
+      background: rgb(255 255 255 / 0.12);
+    }
   }
   .close path {
     fill: none;

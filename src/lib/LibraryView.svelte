@@ -53,6 +53,7 @@
   import MemoryPlayer from "./MemoryPlayer.svelte";
   import MemoryExport from "./MemoryExport.svelte";
   import { hasPlus } from "./plus.svelte";
+  import { onScreen } from "./onScreen";
   import { memoryTitle, unlockAudio } from "./memories";
   import GearPanel from "./GearPanel.svelte";
   import { cameraName, formatDayRange, formatNumber, itemCount, monthKey, photoCount } from "./format";
@@ -1058,6 +1059,47 @@
     cellSize = Math.round(Math.min(CELL_MAX, Math.max(CELL_MIN, cellSize * factor)));
   }
 
+  /**
+   * Two fingers on the photos make them bigger or smaller, as in Apple
+   * Photos (the size slider, on phones and tablets), instead of zooming the
+   * whole page.
+   */
+  function pinchToResize(node: HTMLElement) {
+    let start: { distance: number; size: number } | null = null;
+    const spread = (touches: TouchList) =>
+      Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+    const begin = (event: TouchEvent) => {
+      if (event.touches.length === 2) start = { distance: Math.max(1, spread(event.touches)), size: cellSize };
+    };
+    const move = (event: TouchEvent) => {
+      if (!start || event.touches.length !== 2) return;
+      event.preventDefault();
+      const size = (start.size * spread(event.touches)) / start.distance;
+      cellSize = Math.round(Math.min(CELL_MAX, Math.max(CELL_MIN, size)));
+    };
+    const end = (event: TouchEvent) => {
+      if (event.touches.length < 2) start = null;
+    };
+    // iOS zooms the page with its own gesture events: not here.
+    const noPageZoom = (event: Event) => event.preventDefault();
+    node.addEventListener("touchstart", begin, { passive: true });
+    node.addEventListener("touchmove", move, { passive: false });
+    node.addEventListener("touchend", end, { passive: true });
+    node.addEventListener("touchcancel", end, { passive: true });
+    node.addEventListener("gesturestart", noPageZoom);
+    node.addEventListener("gesturechange", noPageZoom);
+    return {
+      destroy() {
+        node.removeEventListener("touchstart", begin);
+        node.removeEventListener("touchmove", move);
+        node.removeEventListener("touchend", end);
+        node.removeEventListener("touchcancel", end);
+        node.removeEventListener("gesturestart", noPageZoom);
+        node.removeEventListener("gesturechange", noPageZoom);
+      },
+    };
+  }
+
   let grid = $state<PhotoGrid>();
   let viewerIndex = $state<number | null>(null);
   const selected = new SvelteSet<number>();
@@ -1609,7 +1651,7 @@
         </svg>
       </button>
       {#if scanMenuOpen}
-        <div class="menu scan-menu" role="menu">
+        <div class="menu scan-menu" role="menu" use:onScreen>
           <button role="menuitem" disabled={scanning} onclick={() => rescan()}>
             <span class="mark"></span>
             <span>{t("Check for new photos")}<small>{t("Reads only files added or changed")}</small></span>
@@ -2175,7 +2217,7 @@
               </svg>
             </button>
             {#if sortMenuOpen}
-              <div class="menu" role="menu">
+              <div class="menu" role="menu" use:onScreen>
                 <button role="menuitemradio" aria-checked={!byName} onclick={() => chooseSort("date", null)}>
                   <span class="mark">{!byName ? "✓" : ""}</span>{t("Date taken")}
                 </button>
@@ -2213,7 +2255,7 @@
               </svg>
             </button>
             {#if filterMenuOpen}
-              <div class="menu" role="menu">
+              <div class="menu" role="menu" use:onScreen>
                 {#each FILTERS as [value, label, kind] (label)}
                   <button
                     role="menuitemradio"
@@ -2356,7 +2398,7 @@
           onadded={(clusters) => (listing = { kind: "person", clusters })}
         />
       {/if}
-      <div class="grid">
+      <div class="grid" use:pinchToResize>
         {#if groups.length > 0 && viewMode !== "all"}
           <Overview
             mode={viewMode}
@@ -2908,7 +2950,7 @@
 
   .dialog {
     width: min(460px, calc(100vw - 40px));
-    max-height: calc(100vh - 80px);
+    max-height: calc(100dvh - 80px - var(--safe-top) - var(--safe-bottom));
     overflow-y: auto;
     padding: 20px 24px;
     border-radius: 12px;
