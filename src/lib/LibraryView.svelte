@@ -52,6 +52,7 @@
   import CollectionsView, { type PinnedTile } from "./CollectionsView.svelte";
   import MemoryPlayer from "./MemoryPlayer.svelte";
   import MemoryExport from "./MemoryExport.svelte";
+  import { hasPlus } from "./plus.svelte";
   import { memoryTitle, unlockAudio } from "./memories";
   import GearPanel from "./GearPanel.svelte";
   import { cameraName, formatDayRange, formatNumber, itemCount, monthKey, photoCount } from "./format";
@@ -1921,8 +1922,11 @@
               openFromCollections({ kind: "person", clusters: person.clusters }, person.name ?? "");
             }}
             {favoritePeople}
-            onexport={(memory) => (exportingMemory = memory)}
+            onexport={(memory) => {
+              if (hasPlus("memories")) exportingMemory = memory;
+            }}
             onplay={(memory) => {
+              if (!hasPlus("memories")) return;
               // Straight from the click, so the memory's music may play.
               unlockAudio();
               playing = memory;

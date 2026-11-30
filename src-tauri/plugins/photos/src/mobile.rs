@@ -75,6 +75,25 @@ impl<R: Runtime> Photos<R> {
         Ok(())
     }
 
+    /// A one-time purchase's price, and whether this account owns it.
+    pub fn store_product(&self, id: &str) -> crate::Result<StoreProduct> {
+        Ok(self
+            .0
+            .run_mobile_plugin("storeProduct", json!({ "id": id }))?)
+    }
+
+    /// Shows the store's purchase sheet.
+    pub fn store_buy(&self, id: &str) -> crate::Result<StorePurchase> {
+        Ok(self.0.run_mobile_plugin("storeBuy", json!({ "id": id }))?)
+    }
+
+    /// Asks the store again ("Restore Purchase").
+    pub fn store_restore(&self, id: &str) -> crate::Result<StorePurchase> {
+        Ok(self
+            .0
+            .run_mobile_plugin("storeRestore", json!({ "id": id }))?)
+    }
+
     /// True on a TV (Android TV).
     pub fn is_television(&self) -> crate::Result<bool> {
         let answer: Television = self.0.run_mobile_plugin("isTelevision", ())?;

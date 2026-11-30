@@ -61,6 +61,8 @@ targets:
     entitlements:
       path: phototek_iOS/phototek_iOS.entitlements
     scheme:
+      # Purchases from Xcode's Run use this local Phototek Plus (no App Store).
+      storeKitConfiguration: Phototek.storekit
       environmentVariables:
         RUST_BACKTRACE: full
         RUST_LOG: info

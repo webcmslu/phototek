@@ -51,6 +51,61 @@ by itself, and the app then counted them as saved). On iOS the plugin asks
 for access as it should; the rest needs a tap the simulator can't be given
 from a script, so try it on a real iPhone.
 
+## Phototek Plus (in-app purchase)
+
+The phone apps are free for browsing a Phototek server. **Phototek Plus**, a
+one-time purchase (no subscription, about €9.99), unlocks:
+- backing up the phone and freeing up space (Settings → This phone);
+- memories: playing them and saving them as videos.
+
+The desktop apps, browsers and TV apps never ask for it.
+
+| | |
+|---|---|
+| Product id | `lu.webcms.phototek.plus`, the same in both stores (`PLUS` in `src-tauri/src/mobile.rs`) |
+| Type | Non-consumable (App Store); one-time product (Play) |
+| iOS | StoreKit 2, `plugins/photos/ios/Sources/Store.swift` |
+| Android | Play Billing 8, `plugins/photos/android/.../Store.kt` (acknowledges purchases, or Play refunds them after three days) |
+| Interface | `src/lib/plus.svelte.ts` (`hasPlus()` gates a feature), `src/lib/PlusSheet.svelte` |
+
+The stores keep the purchases; the app asks them at each start and remembers
+the last answer, so it works offline. A refund locks the features again at
+the next start with the store reachable. "Restore Purchase" is on the sheet,
+as Apple requires.
+
+### Setting up the stores (once)
+
+**App Store Connect**
+1. **Agreements, Tax, and Banking:** sign the Paid Applications agreement
+   and add the bank account and tax forms. No purchase works before that.
+2. **Apps → +:** the app "Phototek", bundle id `lu.webcms.phototek`.
+3. In the app, **Monetization → In-App Purchases → +:** type
+   **Non-Consumable**, reference name "Phototek Plus", product id
+   `lu.webcms.phototek.plus`. Set the price, a display name and description
+   (English, French, German), and a review screenshot of the Plus sheet.
+4. The first in-app purchase is submitted together with an app version.
+
+**Play Console**
+1. **Payments profile:** a merchant account (Settings → Payments profile).
+2. Create the app "Phototek" and upload a build to **Internal testing**:
+   Play shows the products page only once a build with billing is uploaded.
+3. **Monetize → Products → In-app products → Create product:** product id
+   `lu.webcms.phototek.plus`, name, description, price; **Activate** it.
+4. Add the testers' Google accounts under **License testing**: their
+   purchases are free and can be refunded at will.
+
+### Testing
+
+- **iOS, without App Store Connect:** open `src-tauri/gen/apple/phototek.xcodeproj`
+  in Xcode and **Run** (simulator or iPhone). The scheme uses
+  `gen/apple/Phototek.storekit`, a local copy of the product: purchases are
+  simulated, and **Debug → StoreKit → Manage Transactions** refunds them.
+  `tauri ios dev` and builds from the command line don't use it.
+- **iOS, with App Store Connect:** a Sandbox account (Users and Access →
+  Sandbox) on a TestFlight or development build.
+- **Android:** a build from Internal testing, installed from Play by a
+  license tester. Sideloaded builds can't buy.
+
 ## Versions
 
 The store versions are their own (1.0.0 for the first), apart from the

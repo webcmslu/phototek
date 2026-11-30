@@ -44,6 +44,11 @@ class ScheduleArgs {
 }
 
 @InvokeArg
+class ProductArgs {
+  lateinit var id: String
+}
+
+@InvokeArg
 class DeleteArgs {
   var ids: List<String> = emptyList()
 }
@@ -58,6 +63,17 @@ class DeleteArgs {
 )
 class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
   private val alias = if (Build.VERSION.SDK_INT >= 33) "media" else "storage"
+  private val store by lazy { Store(activity) }
+
+  // Phototek Plus (Store.kt).
+  @Command
+  fun storeProduct(invoke: Invoke) = store.product(invoke, invoke.parseArgs(ProductArgs::class.java).id)
+
+  @Command
+  fun storeBuy(invoke: Invoke) = store.buy(invoke, invoke.parseArgs(ProductArgs::class.java).id)
+
+  @Command
+  fun storeRestore(invoke: Invoke) = store.restore(invoke, invoke.parseArgs(ProductArgs::class.java).id)
 
   /** Asks for access to the photos and videos (the system asks the user once). */
   @Command

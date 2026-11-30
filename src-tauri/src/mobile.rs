@@ -37,6 +37,9 @@ pub fn run() {
             stop_phone_backup,
             phone_space_to_free,
             free_phone_space,
+            plus_status,
+            plus_buy,
+            plus_restore,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Phototek");
@@ -168,6 +171,29 @@ fn describe(error: ureq::Error) -> String {
 #[tauri::command(async)]
 fn is_television(app: AppHandle) -> bool {
     app.photos().is_television().unwrap_or(false)
+}
+
+/// Phototek Plus: the one-time purchase that unlocks backup, freeing up
+/// space and memories in the phone app. The same id in App Store Connect
+/// and the Play Console.
+const PLUS: &str = "lu.webcms.phototek.plus";
+
+/// Its price here and whether this account owns it.
+#[tauri::command(async)]
+fn plus_status(app: AppHandle) -> Result<tauri_plugin_photos::StoreProduct, String> {
+    app.photos().store_product(PLUS).map_err(|e| e.to_string())
+}
+
+/// Shows the store's purchase sheet.
+#[tauri::command(async)]
+fn plus_buy(app: AppHandle) -> Result<tauri_plugin_photos::StorePurchase, String> {
+    app.photos().store_buy(PLUS).map_err(|e| e.to_string())
+}
+
+/// "Restore Purchase".
+#[tauri::command(async)]
+fn plus_restore(app: AppHandle) -> Result<tauri_plugin_photos::StorePurchase, String> {
+    app.photos().store_restore(PLUS).map_err(|e| e.to_string())
 }
 
 /// The phone's name, as its owner set it (iOS gives only "iPhone" to apps).

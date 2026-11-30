@@ -12,6 +12,8 @@
   import LibraryView from "./lib/LibraryView.svelte";
   import DemoBanner from "./lib/DemoBanner.svelte";
   import ServerSetup from "./lib/ServerSetup.svelte";
+  import PlusSheet from "./lib/PlusSheet.svelte";
+  import { plus, refreshPlus } from "./lib/plus.svelte";
   import AboutButton from "./lib/AboutButton.svelte";
   import { autoBackup, scheduleBackground, startBackup } from "./lib/phone";
   import { invoke } from "@tauri-apps/api/core";
@@ -53,7 +55,7 @@
       useServer({ url, token });
       const opened = await openLibrary("");
       saveServer({ url, token, name: opened.name });
-      if (inPhoneApp && autoBackup()) {
+      if (inPhoneApp && autoBackup() && plus.owned) {
         startBackup().catch(() => {});
         // With the server's current address and token.
         scheduleBackground(true).catch(() => {});
@@ -89,6 +91,7 @@
     // The phone app shows a server's library: the last one used, or the
     // form to add one.
     if (inPhoneApp) {
+      void refreshPlus();
       // On a TV (Android TV), the interface made for the remote.
       // (VITE_PHOTOTEK_TV=1 makes a test build act as a TV, on a phone.)
       invoke<boolean>("is_television")
@@ -200,6 +203,8 @@
 </script>
 
 <svelte:window oncontextmenu={suppressDefaultMenu} />
+
+{#if plus.sheet}<PlusSheet />{/if}
 
 {#if setup}
   <ServerSetup changing={setup.changing} />

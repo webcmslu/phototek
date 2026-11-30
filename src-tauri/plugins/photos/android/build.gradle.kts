@@ -38,5 +38,7 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
     // Backing up while the app is closed (BackupWorker.kt).
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // Phototek Plus (Store.kt). Play asks for a recent version.
+    implementation("com.android.billingclient:billing-ktx:8.0.0")
     implementation(project(":tauri-android"))
 }

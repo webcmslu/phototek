@@ -24,6 +24,7 @@ class PhotosPlugin: Plugin {
   private var extraTime: UIBackgroundTaskIdentifier = .invalid
 
   override func load(webview: WKWebView) {
+    Store.listen()
     let center = NotificationCenter.default
     center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
       guard let self = self, self.extraTime == .invalid else { return }
@@ -135,6 +136,11 @@ class PhotosPlugin: Plugin {
       invoke.resolve(["deleted": deleted])
     }
   }
+
+  // Phototek Plus (Store.swift).
+  @objc public func storeProduct(_ invoke: Invoke) throws { try Store.product(invoke) }
+  @objc public func storeBuy(_ invoke: Invoke) throws { try Store.buy(invoke) }
+  @objc public func storeRestore(_ invoke: Invoke) throws { try Store.restore(invoke) }
 
   /// Never a TV on iOS (Apple TV has no web view).
   @objc public func isTelevision(_ invoke: Invoke) {

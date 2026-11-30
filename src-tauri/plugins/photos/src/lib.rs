@@ -1,7 +1,7 @@
 //! The phone's photo library, for the Phototek phone app: list the photos
 //! and videos, copy their originals out to send them to a Phototek server,
-//! and delete those the server has, to free up space; and whether the app
-//! runs on a TV. Swift on iOS (`ios/`),
+//! and delete those the server has, to free up space; buy Phototek Plus
+//! (App Store, Google Play); and whether the app runs on a TV. Swift on iOS (`ios/`),
 //! Kotlin on Android (`android/`); on computers every call fails.
 
 use tauri::{
@@ -57,6 +57,15 @@ impl<R: Runtime> Photos<R> {
         Self::unavailable()
     }
     pub fn cancel_backup(&self) -> Result<()> {
+        Self::unavailable()
+    }
+    pub fn store_product(&self, _id: &str) -> Result<StoreProduct> {
+        Self::unavailable()
+    }
+    pub fn store_buy(&self, _id: &str) -> Result<StorePurchase> {
+        Self::unavailable()
+    }
+    pub fn store_restore(&self, _id: &str) -> Result<StorePurchase> {
         Self::unavailable()
     }
 }

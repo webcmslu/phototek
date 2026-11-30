@@ -65,3 +65,25 @@ pub(crate) struct Television {
 pub(crate) struct Scheduled {
     pub scheduled: bool,
 }
+
+/// A product of the App Store or Google Play, from [`crate::Photos::store_product`].
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreProduct {
+    /// False when the store doesn't offer it (not set up, no store).
+    pub available: bool,
+    /// As the store shows it here, e.g. "9,99 €".
+    #[serde(default)]
+    pub price: Option<String>,
+    pub owned: bool,
+}
+
+/// After buying or restoring.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorePurchase {
+    pub owned: bool,
+    /// Waiting for a parent's approval (Ask to Buy) or a payment.
+    #[serde(default)]
+    pub pending: bool,
+}

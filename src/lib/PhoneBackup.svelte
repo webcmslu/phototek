@@ -22,10 +22,12 @@
     stopBackup,
     type BackupProgress,
   } from "./phone";
+  import { hasPlus, plus } from "./plus.svelte";
 
   let progress = $state<BackupProgress | null>(null);
   let name = $state("");
-  let auto = $state(autoBackup());
+  // Off without Plus, whatever was chosen before (it runs only with Plus).
+  let auto = $state(autoBackup() && plus.owned);
   let error = $state<string | null>(null);
   /** Freeing up space: how many can go (asked first), then how many went. */
   let toFree = $state<number | null>(null);
@@ -36,7 +38,9 @@
 
   onMount(() => {
     phoneName().then((found) => (name = found));
-    if (auto) scheduleBackground(true).then((on) => (background = on));
+    // Without Plus (never bought, or refunded), nothing runs on its own.
+    if (auto && plus.owned) scheduleBackground(true).then((on) => (background = on));
+    else if (auto) scheduleBackground(false);
     backupStatus()
       .then((status) => (progress = status))
       .catch((e) => (error = errorText(e)));
@@ -50,6 +54,7 @@
   });
 
   async function backUp() {
+    if (!hasPlus("backup")) return;
     error = null;
     freed = null;
     try {
@@ -61,6 +66,7 @@
   }
 
   async function askToFree() {
+    if (!hasPlus("backup")) return;
     error = null;
     freed = null;
     busy = true;
@@ -90,6 +96,12 @@
 
 <section>
   <h3>{t("This phone")}</h3>
+  {#if !plus.owned}
+    <p class="note">
+      {t("Backing up and freeing up space are part of Phototek Plus.")}
+      <button class="link" onclick={() => hasPlus("backup")}>{t("Learn more")}</button>
+    </p>
+  {/if}
   <label class="row">
     <span>{t("Its photos go into")}</span>
     <span class="folder">
@@ -164,6 +176,10 @@
       class="switch"
       bind:checked={auto}
       onchange={async () => {
+        if (auto && !hasPlus("backup")) {
+          auto = false;
+          return;
+        }
         setAutoBackup(auto);
         background = await scheduleBackground(auto);
       }}
@@ -183,6 +199,14 @@
 </section>
 
 <style>
+  .link {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+  }
+
   /* As the other sections of Settings (SettingsButton.svelte). */
   section {
     padding: 14px 20px 16px;

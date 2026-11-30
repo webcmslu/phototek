@@ -1,0 +1,33 @@
+{
+  "identifier" : "5F1C2A7E",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "9.99",
+      "familyShareable" : false,
+      "internalID" : "6741000001",
+      "localizations" : [
+        {
+          "description" : "Back up the phone to your NAS, free up space, memories.",
+          "displayName" : "Phototek Plus",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "lu.webcms.phototek.plus",
+      "referenceName" : "Phototek Plus",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 2,
+    "minor" : 0
+  }
+}
