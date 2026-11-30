@@ -1,6 +1,6 @@
 <!--
   The first screen of the TV app: the Phototek server to show (on the NAS,
-  e.g. 192.168.1.20:8080), its password if it has one, the servers used
+  e.g. 192.168.1.20:8642), its password if it has one, the servers used
   before, or the demo.
 -->
 <script lang="ts">
@@ -51,7 +51,7 @@
   >
     <label>
       <span>{t("Server address")}</span>
-      <input data-focus bind:value={address} placeholder="192.168.1.20:8080" autocapitalize="off" spellcheck="false" />
+      <input data-focus bind:value={address} placeholder="192.168.1.20:8642" autocapitalize="off" spellcheck="false" />
     </label>
     <label>
       <span>{t("Password, if it has one")}</span>

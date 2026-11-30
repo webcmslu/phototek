@@ -56,8 +56,11 @@ The desktop apps (Mac, Windows, Linux) don't change and don't need it.
    [latest release](https://github.com/webcmslu/phototek/releases/latest).
 3. In **App Central**, choose **Manual Install** (bottom left), pick the
    `.apk` and confirm. ADM warns that the app isn't from App Central: that's
-   expected until Phototek is listed there.
-4. Open **Phototek** from the ADM desktop (or go to `http://<NAS address>:8080`).
+   expected until Phototek is listed there. Leave **Enable port forwarding**
+   unticked: it would open Phototek to the whole Internet (see "Outside the
+   house" below).
+4. Open **Phototek** from the ADM desktop (or go to `http://<NAS address>:8642`;
+   ADM's own web server already has 8080).
    The first visit asks for the folder that holds your photos, an optional
    password, and whether to find people and search by content. Choose
    **Start Phototek**.
@@ -94,7 +97,7 @@ For other NAS brands, an ARM model, or to set everything yourself.
    Intel and AMD processors) by itself.
 4. **Updates.** In Portainer, open the stack and choose **Update the stack**
    with **Re-pull image** on, or pin a version (`:0.1.24`) in `image:`.
-5. **Open it.** Go to `http://<NAS address>:8080` in a browser. On a phone,
+5. **Open it.** Go to `http://<NAS address>:8642` in a browser. On a phone,
    "Add to Home Screen" makes it look like an app.
 
 For an ARM model, build the image yourself and import it in Portainer
@@ -106,14 +109,14 @@ docker buildx build --platform linux/arm64 -f src-tauri/server/Dockerfile \
 
 ### Outside the house
 
-Don't open port 8080 on the router. Use ASUSTOR's **EZ-Connect** or a VPN
+Don't open Phototek's port (8642) on the router. Use ASUSTOR's **EZ-Connect** or a VPN
 (e.g. Tailscale, which has an ASUSTOR app), so that only your devices can
 reach it.
 
 ## From the desktop app
 
 On the welcome screen, **Connect to a Phototek server…** asks for the
-address (e.g. `nas.local:8080`) and the password, if there is one. The app
+address (e.g. `nas.local:8642`) and the password, if there is one. The app
 then shows the server's library. It is remembered under **Phototek
 servers**, and "‹ Libraries" goes back to the computer's own libraries.
 

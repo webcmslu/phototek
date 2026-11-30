@@ -15,7 +15,7 @@ Samsung (Tizen) and Android TV.
   screen. **◀ ▶** move through the photos, **OK** shows or hides the date,
   **▶︎❙❙** starts or stops a slideshow, videos play.
 - **Back** goes back one screen, and leaves the app from the home screen.
-- **First start:** the server's address (e.g. `192.168.1.20:8080`) and its
+- **First start:** the server's address (e.g. `192.168.1.20:8642`) and its
   password, or **Try the demo**. The TV remembers the server.
 
 ## How it is made

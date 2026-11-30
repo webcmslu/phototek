@@ -243,7 +243,7 @@
           <!-- svelte-ignore a11y_autofocus -->
           <input
             bind:value={connecting.address}
-            placeholder="nas.local:8080"
+            placeholder="nas.local:8642"
             autocomplete="url"
             autocapitalize="off"
             spellcheck="false"

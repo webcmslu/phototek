@@ -1,3 +1,3 @@
-Phototek shows the photos on your NAS like Apple Photos: by year and month, on a map, by person, with memories and trips, and search by content ("beach", "dog", "birthday"). Open it from the ADM desktop or at http://<NAS>:8080 in any browser, on phones (Phototek app) and on TVs.
+Phototek shows the photos on your NAS like Apple Photos: by year and month, on a map, by person, with memories and trips, and search by content ("beach", "dog", "birthday"). Open it from the ADM desktop or at http://<NAS>:8642 in any browser, on phones (Phototek app) and on TVs.
 
 After installing, open Phototek and choose the folder that holds your photos. Phototek never changes, moves or deletes a photo: it only writes its own ".phototek" folder in it. Its index and thumbnails go in the Docker shared folder (Docker/phototek).

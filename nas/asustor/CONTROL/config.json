@@ -15,7 +15,7 @@
     "app": {
       "type": "custom",
       "protocol": "http",
-      "port": 8080,
+      "port": 8642,
       "url": "/"
     },
     "privilege": {
@@ -30,7 +30,7 @@
         "description": "Phototek keeps its index and thumbnails in Docker/phototek"
       }
     ],
-    "port": [8080],
+    "port": [8642],
     "boot-priority": {
       "start-order": 80,
       "stop-order": 20

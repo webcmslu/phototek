@@ -29,7 +29,7 @@ export const noDesktop = inBrowser || inPhoneApp;
 
 /** A Phototek server the interface talks to instead of the app's own commands. */
 export interface Server {
-  /** "" for the server that served the page; else e.g. "http://nas.local:8080". */
+  /** "" for the server that served the page; else e.g. "http://nas.local:8642". */
   url: string;
   /** From `POST /api/login`, when the server has a password. */
   token: string | null;
@@ -75,7 +75,7 @@ export function forgetServer(url: string) {
   }
 }
 
-/** "nas.local:8080" → "http://nas.local:8080", without a trailing slash. */
+/** "nas.local:8642" → "http://nas.local:8642", without a trailing slash. */
 export function serverUrl(typed: string): string {
   const trimmed = typed.trim().replace(/\/+$/, "");
   return /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;

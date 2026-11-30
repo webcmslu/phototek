@@ -1,7 +1,7 @@
 # Shared by the App Central scripts: runs the Phototek server image in Docker.
 IMAGE="ghcr.io/webcmslu/phototek-server:__VERSION__"
 CONTAINER=phototek
-PORT=8080
+PORT=8642
 DOCKER="$(command -v docker 2>/dev/null || echo /usr/local/AppCentral/docker-ce/bin/docker)"
 
 # The index and thumbnails: in the Docker shared folder (config.json), on
