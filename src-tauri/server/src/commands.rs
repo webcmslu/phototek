@@ -429,6 +429,6 @@ mod tests {
         let albums = run(&library, "albums", json!({ "path": "" })).unwrap();
         assert_eq!(albums[0]["id"], album);
         assert_eq!(albums[0]["name"], "Noël");
-        assert!(photos.path().join(".photolib/devices").is_dir());
+        assert!(photos.path().join(".phototek/devices").is_dir());
     }
 }

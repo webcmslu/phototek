@@ -24,7 +24,7 @@
 //! | `PHOTOTEK_CONTENT`    | `1` to find what photos show, for search   | off        |
 //!
 //! Changes made in a browser (favourites, albums, hidden photos, names) go
-//! into the library's shared logs (`.photolib/devices/`), as any device's,
+//! into the library's shared logs (`.phototek/devices/`), as any device's,
 //! so the desktop apps see them; the photo files are never changed.
 
 mod access;

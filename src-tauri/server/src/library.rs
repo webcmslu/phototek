@@ -51,7 +51,7 @@ impl Library {
         std::fs::create_dir_all(&data_dir)
             .map_err(|e| format!("can't create {}: {e}", data_dir.display()))?;
         let device = org::device_id(&data_dir).map_err(|e| e.to_string())?;
-        // Creates the library's `.photolib` folder the first time, unless
+        // Creates the library's `.phototek` folder the first time, unless
         // the folder is read-only.
         org::read_or_create_meta(&root).map_err(|e| e.to_string())?;
         let library = Self {

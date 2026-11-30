@@ -550,7 +550,7 @@ fn index_file(candidate: &Candidate) -> Option<PhotoRow> {
     })
 }
 
-/// Hidden entries (`.photolib`, `.DS_Store`, macOS `._name.jpg` companions),
+/// Hidden entries (`.phototek`, `.DS_Store`, macOS `._name.jpg` companions),
 /// NAS housekeeping folders, and the `Duplicates to delete` folder.
 fn is_skipped(name: &str, is_dir: bool, depth: usize) -> bool {
     name.starts_with('.')
@@ -620,7 +620,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         fs::create_dir_all(root.join("2024/summer")).unwrap();
-        fs::create_dir_all(root.join(".photolib/devices")).unwrap();
+        fs::create_dir_all(root.join(".phototek/devices")).unwrap();
         fs::create_dir_all(root.join("@eaDir")).unwrap();
         fs::write(root.join("a.jpg"), photo("2024:01:01 10:00:00")).unwrap();
         fs::write(
@@ -631,7 +631,7 @@ mod tests {
         fs::write(root.join("2024/c.png"), b"no exif here").unwrap();
         fs::write(root.join("notes.txt"), b"text").unwrap();
         fs::write(root.join("._a.jpg"), b"appledouble").unwrap();
-        fs::write(root.join(".photolib/devices/x.jpg"), b"hidden").unwrap();
+        fs::write(root.join(".phototek/devices/x.jpg"), b"hidden").unwrap();
         fs::write(root.join("@eaDir/thumb.jpg"), b"nas thumbnail").unwrap();
         // Extra copies set aside are skipped at the top only.
         fs::create_dir_all(root.join("Duplicates to delete/2024")).unwrap();

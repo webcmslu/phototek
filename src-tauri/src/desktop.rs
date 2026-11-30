@@ -36,7 +36,7 @@ struct AppState {
     /// The mutex serializes read-modify-write of the recents file.
     recents: Mutex<RecentStore>,
     /// Which local index each library path uses: the library's id from its
-    /// `.photolib/library.json`. Remembered here so that the index is found
+    /// `.phototek/library.json`. Remembered here so that the index is found
     /// again while the library is offline.
     keys: Mutex<HashMap<String, String>>,
     /// The scan that is running now, if any. At most one runs at a time.
@@ -72,7 +72,7 @@ impl AppState {
     fn library_dir(&self, library_path: &str) -> PathBuf {
         let key = match self.keys.lock().unwrap().get(library_path) {
             Some(id) => id.clone(),
-            // No `.photolib` yet (read-only folder): fall back to the path.
+            // No `.phototek` yet (read-only folder): fall back to the path.
             None => format!(
                 "path-{}",
                 &blake3::hash(library_path.as_bytes()).to_hex()[..16]
@@ -655,7 +655,7 @@ fn open_library(
     let online = dir.is_dir() && fs::read_dir(dir).is_ok();
     let mut writable = false;
     if online {
-        // Creates `.photolib/library.json` the first time, unless the folder
+        // Creates `.phototek/library.json` the first time, unless the folder
         // is read-only.
         if let Some(meta) = org::read_or_create_meta(dir).map_err(|e| e.to_string())? {
             state.remember_key(&path, &meta.id);

@@ -8,7 +8,7 @@
 //! - **Only what is new** is copied: a file whose content is already in the
 //!   library, or was imported before (even if since moved or deleted), is
 //!   skipped. Imports are remembered per computer in
-//!   `<library>/.photolib/imports/<device>.log`, one fingerprint per line,
+//!   `<library>/.phototek/imports/<device>.log`, one fingerprint per line,
 //!   like the organization logs: each computer appends to its own file only.
 //! - **Every copy is checked:** the file is hashed while it is read from the
 //!   device and again once written, under a hidden temporary name, and only
@@ -1441,7 +1441,7 @@ fn imported_map(library: &Path) -> HashMap<String, String> {
 }
 
 fn history_dir(library: &Path) -> PathBuf {
-    library.join(".photolib").join("imports")
+    phototek_core::org::library_dir(library).join("imports")
 }
 
 /// This computer's import log.
@@ -1677,7 +1677,7 @@ mod tests {
         assert_eq!(summary.imported, 3);
         // The library indexes the copies (as the scan after an import does).
         for entry in WalkDir::new(&library).into_iter().filter_map(Result::ok) {
-            if entry.file_type().is_file() && !entry.path().starts_with(library.join(".photolib")) {
+            if entry.file_type().is_file() && !entry.path().starts_with(library.join(".phototek")) {
                 let rel = entry
                     .path()
                     .strip_prefix(&library)

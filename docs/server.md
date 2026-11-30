@@ -14,7 +14,7 @@ The desktop apps (Mac, Windows, Linux) don't change and don't need it.
 
 > **Changes:** favourites, albums, hidden photos and people's names can be
 > changed in the browser. The server records them in the library's shared
-> logs (`.photolib/devices/`), like every desktop app, so everyone sees them,
+> logs (`.phototek/devices/`), like every desktop app, so everyone sees them,
 > and it reads the apps' changes at each scan. It never changes, moves or
 > deletes a photo file. Imports, exports and edits applied to files stay in
 > the desktop app.

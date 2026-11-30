@@ -6,9 +6,8 @@
 //! last folders). At the first start under the new name, those folders
 //! are moved over, before the window opens, so nothing is lost.
 //!
-//! What a library shares stays where it is: the `.photolib` folder inside
-//! the library is not renamed, so computers that still run an older
-//! version keep working on the same library.
+//! The library's own shared folder (`.photolib`, now `.phototek`) is renamed
+//! when the library opens, by `phototek_core::org::migrate_library_dir`.
 
 use std::path::{Path, PathBuf};
 

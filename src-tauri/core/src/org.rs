@@ -4,8 +4,8 @@
 //! every computer that opens the folder sees the same organization:
 //!
 //! ```text
-//! <library>/.photolib/library.json          {"format": 1, "id": "..."}
-//! <library>/.photolib/devices/<device>.log  one JSON event per line
+//! <library>/.phototek/library.json          {"format": 1, "id": "..."}
+//! <library>/.phototek/devices/<device>.log  one JSON event per line
 //! ```
 //!
 //! **Each device appends only to its own log.** Nothing is ever rewritten and
@@ -29,6 +29,9 @@
 //! When the library folder is read-only, events go to a log in the local
 //! app-data dir instead. If the folder later becomes writable, that local log
 //! is moved into the shared one.
+//!
+//! Up to 0.1.23 the folder was `.photolib`. Opening a library renames it (see
+//! [`migrate_library_dir`]); a read-only library keeps the old name.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -40,7 +43,79 @@ use serde::{Deserialize, Serialize};
 
 use crate::db;
 
-/// The `.photolib` format this build reads and writes.
+/// The library's shared folder, inside the library.
+pub const LIBRARY_DIR: &str = ".phototek";
+/// Its name up to 0.1.23, from when the app was called Photolib.
+const OLD_LIBRARY_DIR: &str = ".photolib";
+
+/// `<root>/.phototek`, or the old `.photolib` while it couldn't be renamed
+/// (read-only library).
+pub fn library_dir(root: &Path) -> PathBuf {
+    let dir = root.join(LIBRARY_DIR);
+    let old = root.join(OLD_LIBRARY_DIR);
+    if !dir.exists() && old.is_dir() {
+        old
+    } else {
+        dir
+    }
+}
+
+/// Renames `<root>/.photolib` to `.phototek`.
+///
+/// When both exist, an older version on another computer has written to the
+/// old folder since: its logs are added to the new ones (every log is
+/// append-only and reading an event twice changes nothing), then removed.
+pub fn migrate_library_dir(root: &Path) {
+    let old = root.join(OLD_LIBRARY_DIR);
+    if !old.is_dir() {
+        return;
+    }
+    let dir = root.join(LIBRARY_DIR);
+    if !dir.exists() {
+        let _ = fs::rename(&old, &dir);
+        return;
+    }
+    for sub in ["devices", "imports"] {
+        let Ok(entries) = fs::read_dir(old.join(sub)) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            let from = entry.path();
+            if from.extension().is_none_or(|e| e != "log") || !from.is_file() {
+                continue;
+            }
+            let to = dir.join(sub).join(entry.file_name());
+            let moved = fs::create_dir_all(dir.join(sub)).is_ok()
+                && if to.exists() {
+                    add_log(&from, &to).is_ok()
+                } else {
+                    fs::rename(&from, &to).is_ok()
+                };
+            if moved {
+                let _ = fs::remove_file(&from);
+            }
+        }
+    }
+}
+
+/// Appends the lines of `from` to `to`, on a fresh line.
+fn add_log(from: &Path, to: &Path) -> io::Result<()> {
+    let bytes = fs::read(from)?;
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    let mut buffer = Vec::with_capacity(bytes.len() + 2);
+    if !ends_with_newline(to)? {
+        buffer.push(b'\n');
+    }
+    buffer.extend_from_slice(&bytes);
+    if !buffer.ends_with(b"\n") {
+        buffer.push(b'\n');
+    }
+    OpenOptions::new().append(true).open(to)?.write_all(&buffer)
+}
+
+/// The `library.json` format this build reads and writes.
 const FORMAT: u32 = 1;
 const MAX_ALBUM_NAME_CHARS: usize = 200;
 
@@ -311,16 +386,21 @@ impl std::fmt::Display for MetaError {
                  Update the app to open it."
             ),
             Self::Corrupt(why) => {
-                write!(f, "The library's .photolib/library.json is damaged: {why}")
+                write!(
+                    f,
+                    "The library's {LIBRARY_DIR}/library.json is damaged: {why}"
+                )
             }
         }
     }
 }
 
-/// Reads `<root>/.photolib/library.json`, creating it for a new library.
-/// Returns `None` when there is none and the folder is read-only.
+/// Reads `<root>/.phototek/library.json`, creating it for a new library.
+/// Returns `None` when there is none and the folder is read-only. Renames
+/// the folder of an older version first.
 pub fn read_or_create_meta(root: &Path) -> Result<Option<LibraryMeta>, MetaError> {
-    let dir = root.join(".photolib");
+    migrate_library_dir(root);
+    let dir = library_dir(root);
     let file = dir.join("library.json");
     match fs::read(&file) {
         Ok(bytes) => {
@@ -355,7 +435,7 @@ pub fn read_or_create_meta(root: &Path) -> Result<Option<LibraryMeta>, MetaError
 /// Where the logs of one library are.
 #[derive(Debug, Clone)]
 pub struct OrgPaths {
-    /// `<library>/.photolib/devices`
+    /// `<library>/.phototek/devices`
     shared: PathBuf,
     /// A folder in the local app-data dir, used while the library is read-only.
     local: PathBuf,
@@ -364,7 +444,7 @@ pub struct OrgPaths {
 impl OrgPaths {
     pub fn new(library_root: &Path, local_dir: &Path) -> Self {
         Self {
-            shared: library_root.join(".photolib").join("devices"),
+            shared: library_dir(library_root).join("devices"),
             local: local_dir.to_owned(),
         }
     }
@@ -931,7 +1011,7 @@ mod tests {
         assert_eq!(read_or_create_meta(&root).unwrap().unwrap(), created);
 
         fs::write(
-            root.join(".photolib/library.json"),
+            root.join(".phototek/library.json"),
             format!(r#"{{"format": 99, "id": "{ALBUM}"}}"#),
         )
         .unwrap();
@@ -940,10 +1020,38 @@ mod tests {
             Err(MetaError::NewerFormat(99))
         ));
 
-        // Where `.photolib` can't be created (read-only folder), there is no meta.
+        // Where `.phototek` can't be created (read-only folder), there is no meta.
         let not_a_folder = world.dir.path().join("file");
         fs::write(&not_a_folder, "x").unwrap();
         assert!(read_or_create_meta(&not_a_folder).unwrap().is_none());
+    }
+
+    #[test]
+    fn the_old_photolib_folder_is_renamed_or_merged() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join(".photolib/devices")).unwrap();
+        fs::write(root.join(".photolib/devices/a.log"), "1\n").unwrap();
+        let meta = read_or_create_meta(root).unwrap().unwrap();
+        assert!(!root.join(".photolib").exists());
+        assert_eq!(
+            fs::read_to_string(root.join(".phototek/devices/a.log")).unwrap(),
+            "1\n"
+        );
+        assert_eq!(read_or_create_meta(root).unwrap().unwrap(), meta);
+
+        // An older version on another computer wrote to the old folder again.
+        fs::create_dir_all(root.join(".photolib/devices")).unwrap();
+        fs::create_dir_all(root.join(".photolib/imports")).unwrap();
+        fs::write(root.join(".photolib/devices/a.log"), "2\n").unwrap();
+        fs::write(root.join(".photolib/devices/b.log"), "3").unwrap();
+        fs::write(root.join(".photolib/imports/a.log"), "f\n").unwrap();
+        assert_eq!(read_or_create_meta(root).unwrap().unwrap(), meta);
+        let read = |p: &str| fs::read_to_string(root.join(".phototek").join(p)).unwrap();
+        assert_eq!(read("devices/a.log"), "1\n2\n");
+        assert_eq!(read("devices/b.log"), "3");
+        assert_eq!(read("imports/a.log"), "f\n");
+        assert!(!root.join(".photolib/devices/a.log").exists());
     }
 
     #[test]

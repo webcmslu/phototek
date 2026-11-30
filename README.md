@@ -3,8 +3,8 @@
 A cross-platform photo browser where the library is any folder: a NAS mount, an
 external drive or a local disk. Tauri 2 (Rust) + Svelte 5 (TypeScript).
 
-Formerly called Photolib. The shared folder in each library is still named
-`.photolib`, so every version, older ones included, works on the same library.
+Formerly called Photolib. The shared folder in each library is `.phototek`
+since 0.1.24; opening a library renames an older `.photolib` folder.
 
 ## Status
 
@@ -22,7 +22,7 @@ Formerly called Photolib. The shared folder in each library is still named
   focal length (chips, to go from f/2.8 to f/8 in one click each). Lens and
   settings are read into the index after each scan (`fill_shooting`).
 - Milestone 5 (shared organization): favorites, hidden photos and albums,
-  stored as per-device append-only logs in `<library>/.photolib/` and merged
+  stored as per-device append-only logs in `<library>/.phototek/` and merged
   on every computer that opens the folder. Works offline from the local cache
   (read-only).
 - Milestone 6 (packaging): CI checks and release builds for macOS, Windows
@@ -103,7 +103,7 @@ Formerly called Photolib. The shared folder in each library is still named
 - Import (`importer.rs`): copies the new photos and videos of a memory card,
   camera or folder into `<folder>/<year>/<year>-<month>/` in the library,
   checking each copy. A connected drive with a `DCIM` folder is offered in a
-  banner. Imports are remembered in `.photolib/imports/<device>.log`, so a
+  banner. Imports are remembered in `.phototek/imports/<device>.log`, so a
   photo is imported only once.
   Phones: on a Mac through ImageCaptureCore (iPhone; Android in "Transfer
   photos"/PTP mode), on Windows through Windows Portable Devices (iPhone
@@ -190,7 +190,7 @@ To build installers locally: `npm run tauri build`.
   next to the index, so rebuilding the index keeps them.
 - `search.rs` turns a search into SQL; `places.rs` names the nearest town.
 - `geo.rs` clusters photo positions for the map (`MapView.svelte`, Leaflet).
-- `org.rs` is the shared organization: the `.photolib` log format and the
+- `org.rs` is the shared organization: the `.phototek` log format and the
   merge. Its header comment describes the format.
 - Per-machine state (recents now; index and thumbnails later) lives in the OS
   app-data dir, never in the library folder.

@@ -78,7 +78,7 @@ async fn receive(
         .ok_or((StatusCode::BAD_REQUEST, "A file name is needed.".to_owned()))?;
     // Received next to the library's own data, which scans skip, then moved
     // into place once complete, unless the library has it already.
-    let incoming = library.root().join(".photolib").join("incoming");
+    let incoming = phototek_core::org::library_dir(library.root()).join("incoming");
     tokio::fs::create_dir_all(&incoming).await.map_err(|_| {
         (
             StatusCode::FORBIDDEN,
