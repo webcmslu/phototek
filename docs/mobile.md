@@ -158,8 +158,13 @@ adb install -r src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-u
 2. **Store copy:** `store/<version>.json` written in the three languages,
    `npm run store` passes.
 3. **Build and upload:**
-   - iOS: `tools/build-ios.sh` (signs with team 7LMT79E5E4 and uploads to
-     TestFlight with the App Store Connect API key, as for CasaFlow).
+   - iOS: `tools/build-ios.sh`. Tauri archives the app, the script exports it
+     with manual signing ("Apple Distribution: WebCMS Sàrl" and the profile
+     "Phototek AppStore") and uploads it to TestFlight with the App Store
+     Connect API key, as for CasaFlow. The key's issuer id is in
+     `~/.appstoreconnect/phototek.env`. The profile is made by
+     `node tools/make-appstore-profile.mjs`: run it again once a year, when
+     it expires, or if the export says it can't find it.
    - Android: `tools/build-android.sh`, then upload the `.aab` in the Play
      Console. The upload key is made once, see the top of the script: **back
      it up**, since Play refuses an app signed with another key.

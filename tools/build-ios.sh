@@ -6,7 +6,12 @@
 # Before: bump bundle.iOS.bundleVersion (+1 for every upload) in
 # src-tauri/tauri.ios.conf.json, and "version" there for a new public version.
 #
-# Signing is automatic with team 7LMT79E5E4 (tauri.conf.json → bundle.iOS).
+# Signing: Tauri archives with automatic (development) signing, team
+# 7LMT79E5E4; the export to the App Store is manual, with the "Apple
+# Distribution" certificate and the "Phototek AppStore" profile, because
+# cloud-managed signing fails for our API key ("Cloud signing permission
+# error"), as for CasaFlow. Make or renew the profile with
+# node tools/make-appstore-profile.mjs (once, and when it expires).
 # The upload logs in with an App Store Connect API key, as for CasaFlow: the
 # AuthKey_<KEYID>.p8 in ~/.appstoreconnect/private_keys/, and ASC_ISSUER_ID
 # (plus ASC_KEY_ID if there are several keys) in asc-api-key.env here
@@ -43,10 +48,35 @@ VERSION=$(node -p 'require("./src-tauri/tauri.ios.conf.json").version')
 BUILD=$(node -p 'require("./src-tauri/tauri.ios.conf.json").bundle.iOS.bundleVersion')
 ok "Version $VERSION, build $BUILD"
 
-echo "==> Building (Release, App Store)…"
-npx tauri ios build --export-method app-store-connect
+echo "==> Archiving (Release)…"
+npx tauri ios build --archive-only
+ARCHIVE=src-tauri/gen/apple/build/phototek_iOS.xcarchive
+[ -d "$ARCHIVE" ] || { err "No archive at $ARCHIVE"; exit 1; }
 
-IPA=$(ls src-tauri/gen/apple/build/arm64/*.ipa | head -1)
+echo "==> Exporting for the App Store (manual signing)…"
+EXPORT=src-tauri/gen/apple/build/export
+OPTIONS=$(mktemp -t phototek-export).plist
+cat > "$OPTIONS" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>teamID</key><string>7LMT79E5E4</string>
+  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Apple Distribution</string>
+  <key>provisioningProfiles</key>
+  <dict><key>lu.webcms.phototek</key><string>Phototek AppStore</string></dict>
+  <key>uploadSymbols</key><true/>
+</dict>
+</plist>
+PLIST
+rm -rf "$EXPORT"
+xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$EXPORT" -exportOptionsPlist "$OPTIONS" \
+  || { err "Export failed. Is the profile there? node tools/make-appstore-profile.mjs"; exit 1; }
+rm -f "$OPTIONS"
+
+IPA=$(ls "$EXPORT"/*.ipa | head -1)
 ok "Built $IPA"
 
 echo "==> Uploading to App Store Connect…"
