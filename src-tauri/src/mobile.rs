@@ -381,7 +381,11 @@ fn back_up(
                     Ok(()) => progress.sent += 1,
                     // The server refused or can't be reached: stop there.
                     Err(Failure::Server(e)) => return Err(e),
-                    Err(Failure::Local(_)) => all_sent = false,
+                    Err(Failure::Local(why)) => {
+                        // Tried again next time; the reason goes to the log.
+                        eprintln!("Phone backup: can't read {name}: {why}");
+                        all_sent = false;
+                    }
                 }
             }
             if all_sent {
