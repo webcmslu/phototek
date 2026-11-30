@@ -68,6 +68,10 @@ The desktop apps, browsers and TV apps never ask for it.
 | Android | Play Billing 8, `plugins/photos/android/.../Store.kt` (acknowledges purchases, or Play refunds them after three days) |
 | Interface | `src/lib/plus.svelte.ts` (`hasPlus()` gates a feature), `src/lib/PlusSheet.svelte` |
 
+**Family Sharing** is on (App Store): family members' iPhones count a
+shared purchase as owned (StoreKit lists it in `currentEntitlements`).
+Google Play has no family sharing for in-app products.
+
 The stores keep the purchases; the app asks them at each start and remembers
 the last answer, so it works offline. A refund locks the features again at
 the next start with the store reachable. "Restore Purchase" is on the sheet,
