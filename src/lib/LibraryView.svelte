@@ -3244,6 +3244,11 @@
     display: none;
   }
 
+  /* The view's tools sit in the toolbar's row; on a phone they fold behind "⋯". */
+  .tools {
+    display: contents;
+  }
+
   .search-toggle {
     flex: none;
     place-items: center;
@@ -3291,23 +3296,10 @@
     stroke-linecap: round;
   }
 
-  /* A phone: the sidebar slides in from the left, the top bar keeps only
-     the search and the settings, and the toolbar wraps. */
-  @media (max-width: 700px) {
+  /* A phone, or a tablet held upright: the sidebar slides in from the left. */
+  @media (max-width: 700px), (max-width: 1100px) and (pointer: coarse) {
     .drawer-button {
       display: grid;
-    }
-
-    header {
-      gap: 6px;
-      padding: max(6px, env(safe-area-inset-top)) 8px 6px;
-    }
-
-    header .name,
-    header .status,
-    .keys-button,
-    .scan-buttons {
-      display: none;
     }
 
     nav {
@@ -3317,7 +3309,7 @@
       left: 0;
       z-index: 60;
       width: min(300px, 85vw) !important;
-      padding-top: max(8px, env(safe-area-inset-top));
+      padding-top: max(8px, var(--safe-top));
       box-shadow: 4px 0 24px rgb(0 0 0 / 0.3);
       transform: translateX(-105%);
       transition: transform 0.22s ease;
@@ -3336,6 +3328,67 @@
     }
 
     .resizer {
+      display: none;
+    }
+  }
+
+  /* A tablet (an iPad): clear of the status bar, controls a finger can hit,
+     and no keyboard-only extras. Pinching sizes the photos. */
+  @media (min-width: 701px) and (pointer: coarse) {
+    header {
+      padding: max(8px, var(--safe-top)) max(16px, var(--safe-right)) 8px max(16px, var(--safe-left));
+    }
+
+    header .status {
+      width: auto;
+      flex-shrink: 1;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .keys-button,
+    .toolbar input.zoom {
+      display: none;
+    }
+
+    .search input {
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 15px;
+    }
+
+    .segmented {
+      border-radius: 9px;
+    }
+
+    .segmented button {
+      padding: 7px 16px;
+      font-size: 14px;
+    }
+
+    .toolbar button.icon {
+      justify-content: center;
+      min-width: 38px;
+      min-height: 36px;
+    }
+
+    nav {
+      padding-bottom: calc(16px + var(--safe-bottom));
+    }
+  }
+
+  /* A phone: the sidebar slides in from the left, the top bar keeps only
+     the search and the settings, and the toolbar wraps. */
+  @media (max-width: 700px) {
+    header {
+      gap: 6px;
+      padding: max(6px, env(safe-area-inset-top)) 8px 6px;
+    }
+
+    header .name,
+    header .status,
+    .keys-button,
+    .scan-buttons {
       display: none;
     }
 

@@ -1767,6 +1767,19 @@
     -webkit-backdrop-filter: blur(20px);
   }
 
+  /* On a tablet, Info is a card in the corner rather than a full-width sheet. */
+  @media (min-width: 701px) {
+    .phone aside.info {
+      left: auto;
+      right: calc(16px + var(--safe-right));
+      bottom: calc(16px + var(--safe-bottom));
+      width: 400px;
+      max-height: calc(100% - 140px - var(--safe-top) - var(--safe-bottom));
+      padding-bottom: 16px;
+      border-radius: 14px;
+    }
+  }
+
   /* The sheet's handle, as on iOS: it can be pulled down. */
   .grab {
     width: 36px;
