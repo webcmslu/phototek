@@ -549,10 +549,10 @@
     startY: number;
     /** Sideways ("x") or up and down ("y"), once the finger has made it clear. */
     axis: "x" | "y" | null;
-    /** The last moves, for the speed of the flick. */
-    lastX: number;
-    lastAt: number;
-    speed: number;
+    /** Where the photos were when the finger came down (caught while gliding). */
+    base: number;
+    /** The finger's last positions, for the speed of the flick. */
+    samples: { x: number; at: number }[];
   } | null = null;
 
   // --- Sliding to the next photo, as in Apple Photos --------------------------
@@ -563,13 +563,12 @@
   const SLIDE_GAP = 24;
   /** How far the photos are shifted sideways, in pixels. */
   let shift = $state(0);
-  /** True while they glide to where they settle. */
-  let gliding = $state(false);
   /** The index the neighbours are laid around: the old one until the new photo shows. */
   let slidFrom = $state<number | null>(null);
   /** The photo slid to: the track goes back to the middle once it is shown. */
   let slidTo = $state<string | null>(null);
-  let glideTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The animation frame of the glide running, or 0. */
+  let glideFrame = 0;
   const around = $derived(slidFrom ?? index);
   const neighbours = $derived(
     ([-1, 1] as const)
@@ -577,25 +576,63 @@
       .filter(({ item }) => item !== undefined),
   );
 
-  function glide(step: -1 | 0 | 1) {
-    clearTimeout(glideTimer);
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    gliding = !reduced;
-    shift = -step * (stageWidth + SLIDE_GAP);
-    glideTimer = setTimeout(
-      () => {
-        gliding = false;
-        const target = step === 0 ? undefined : pages.get(index + step);
-        if (!target) {
-          shift = 0;
-          return;
-        }
-        slidFrom = index;
-        slidTo = target.fingerprint;
-        index += step;
-      },
-      reduced ? 0 : 300,
-    );
+  /**
+   * Glides the photos to where they settle: one photo on (`step` 1 or -1) or
+   * back (0). As on iOS, it is a spring that starts at the finger's speed
+   * (`velocity`, in pixels per millisecond) and slows down gently.
+   */
+  function glide(step: -1 | 0 | 1, velocity = 0) {
+    cancelAnimationFrame(glideFrame);
+    glideFrame = 0;
+    const target = -step * (stageWidth + SLIDE_GAP);
+    const arrive = () => {
+      glideFrame = 0;
+      const next = step === 0 ? undefined : pages.get(index + step);
+      if (!next) {
+        shift = 0;
+        return;
+      }
+      shift = target;
+      slidFrom = index;
+      slidTo = next.fingerprint;
+      index += step;
+    };
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return arrive();
+    // Critically damped: no bounce. Settles in about 0.6 s, like iOS paging.
+    const omega = (2 * Math.PI) / 420;
+    let position = shift;
+    let speed = velocity;
+    const direction = Math.sign(target - position);
+    let last = performance.now();
+    const frame = (now: number) => {
+      const elapsed = Math.min(48, now - last);
+      last = now;
+      for (let done = 0; done < elapsed; done += 4) {
+        const dt = Math.min(4, elapsed - done);
+        speed += (-omega * omega * (position - target) - 2 * omega * speed) * dt;
+        position += speed * dt;
+      }
+      // A hard flick must not carry past the photo it goes to.
+      if (step !== 0 && (position - target) * direction > 0) {
+        position = target;
+        speed = 0;
+      }
+      shift = position;
+      if (Math.abs(position - target) < 0.5 && Math.abs(speed) < 0.05) arrive();
+      else glideFrame = requestAnimationFrame(frame);
+    };
+    glideFrame = requestAnimationFrame(frame);
+  }
+
+  /** The finger's speed over its last moves, in pixels per millisecond; 0 if it stopped. */
+  function fingerSpeed(samples: { x: number; at: number }[]) {
+    const now = performance.now();
+    const recent = samples.filter((sample) => now - sample.at < 100);
+    if (recent.length < 2) return 0;
+    const first = recent[0];
+    const last = recent[recent.length - 1];
+    if (now - last.at > 60) return 0;
+    return (last.x - first.x) / Math.max(1, last.at - first.at);
   }
 
   // The new photo is in the middle of the stage now: put the track back there.
@@ -634,14 +671,18 @@
         return;
       }
       if (scale <= 1) {
+        // Caught while gliding: it stops under the finger.
+        const caught = glideFrame !== 0;
+        cancelAnimationFrame(glideFrame);
+        glideFrame = 0;
+        if (caught) tap = null;
         swipe = {
           pointerId: event.pointerId,
           startX: event.clientX,
           startY: event.clientY,
-          axis: null,
-          lastX: event.clientX,
-          lastAt: performance.now(),
-          speed: 0,
+          axis: caught ? "x" : null,
+          base: shift,
+          samples: [{ x: event.clientX, at: performance.now() }],
         };
         return;
       }
@@ -665,17 +706,12 @@
       const dy = event.clientY - swipe.startY;
       if (!swipe.axis && Math.hypot(dx, dy) > 10) swipe.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
       if (swipe.axis === "x" && slidTo === null) {
-        const now = performance.now();
-        if (now > swipe.lastAt) {
-          swipe.speed = (event.clientX - swipe.lastX) / (now - swipe.lastAt);
-          swipe.lastX = event.clientX;
-          swipe.lastAt = now;
-        }
-        clearTimeout(glideTimer);
-        gliding = false;
+        swipe.samples.push({ x: event.clientX, at: performance.now() });
+        if (swipe.samples.length > 8) swipe.samples.shift();
+        const wanted = swipe.base + dx;
         // Past the first or last photo it resists, like a rubber band.
-        const end = (dx > 0 && index === 0) || (dx < 0 && index === total - 1);
-        shift = end ? dx / 3 : dx;
+        const end = (wanted > 0 && index === 0) || (wanted < 0 && index === total - 1);
+        shift = end ? wanted / 3 : wanted;
       }
     }
     if (!drag || drag.pointerId !== event.pointerId) return;
@@ -695,17 +731,19 @@
     if (swipe?.pointerId === event.pointerId) {
       const dx = event.clientX - swipe.startX;
       const dy = event.clientY - swipe.startY;
-      const { axis, lastAt } = swipe;
-      // A finger that stopped before letting go isn't flicking.
-      const speed = performance.now() - lastAt < 80 ? swipe.speed : 0;
+      const { axis, samples } = swipe;
+      const speed = fingerSpeed(samples);
       swipe = null;
       const vertical = Math.abs(dy) > Math.abs(dx) * 1.5;
       if (axis === "x" && slidTo === null) {
-        // Far enough, or flicked: on to the neighbour. Otherwise back.
-        const step = dx < 0 ? 1 : -1;
-        const far = Math.abs(dx) > stageWidth * 0.3 || (Math.abs(speed) > 0.35 && Math.sign(speed) === -step);
+        // Flicked: on the way it was flicked. Otherwise on if past a third,
+        // else back.
+        const flicked = Math.abs(speed) > 0.3;
+        const step = flicked ? (speed < 0 ? 1 : -1) : shift < 0 ? 1 : -1;
+        const far = flicked || Math.abs(shift) > stageWidth * 0.3;
         const exists = index + step >= 0 && index + step < total;
-        glide(event.type === "pointerup" && far && exists && !editing ? step : 0);
+        const onward = event.type === "pointerup" && far && exists && !editing;
+        glide(onward ? step : 0, exists ? speed : 0);
       } else if (event.type !== "pointerup") {
         // Cancelled.
       } else if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
@@ -952,8 +990,9 @@
       onpointercancel={onpointerup}
       role="presentation"
     >
-      <div class="track" class:gliding style:transform={shift ? `translateX(${shift}px)` : null}>
-      {#if shift !== 0}
+      <div class="track" style:transform={shift ? `translateX(${shift}px)` : null}>
+      <!-- Always there, so they are decoded before the finger moves. -->
+      {#if !editing}
         {#each neighbours as { side, item } (side)}
           <div class="side" style:left="{side * (stageWidth + SLIDE_GAP)}px" aria-hidden="true">
             {#if item?.edit}
@@ -1515,11 +1554,9 @@
   .track {
     position: absolute;
     inset: 0;
+    will-change: transform;
   }
 
-  .track.gliding {
-    transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.25, 1);
-  }
 
   .side {
     position: absolute;
