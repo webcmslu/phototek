@@ -22,6 +22,8 @@
   import { suppressDefaultMenu } from "./lib/contextMenu";
   import { errorText, locale, t } from "./lib/i18n";
   import {
+    folderToken,
+    folderUrl,
     forgetServer,
     inBrowser,
     listFolders,
@@ -61,8 +63,44 @@
     /** A folder whose password is asked straight away. */
     ask?: ServerFolder;
   } | null>(null);
-  /** The folders of the server whose library is open: more than one shows "‹ Folders". */
+  /** The folders of the server whose library is open: more than one shows "‹ Folders" (in a browser). */
   let serverFolders = $state<ServerFolder[]>([]);
+  /** The folders of each saved server with several, by its own address: listed under it on the welcome screen. */
+  let savedFolders = $state<Record<string, ServerFolder[]>>({});
+
+  /** Lists, under each saved server, its folders: one click opens one. */
+  function refreshSavedFolders() {
+    for (const entry of servers) {
+      const base = serverBase(entry.url);
+      void foldersOf(base).then((folders) => {
+        if (folders.length > 1) savedFolders[base] = folders;
+        else delete savedFolders[base];
+      });
+    }
+  }
+
+  /** "192.168.1.80:8642", for a server listed with its folders. */
+  const hostOf = (base: string) => {
+    try {
+      return new URL(base).host;
+    } catch {
+      return base;
+    }
+  };
+
+  /** Opens a folder of a saved server: with its remembered login, else after its password. */
+  async function openSavedFolder(entry: Server, folder: ServerFolder) {
+    const base = serverBase(entry.url);
+    const url = folderUrl(base, folder.id);
+    const token = folder.locked ? (folderToken(url) ?? (entry.url === url ? entry.token : null)) : null;
+    const folders = savedFolders[base] ?? [folder];
+    if (folder.locked && !token) {
+      choosing = { base, folders, password: "", current: null, ask: folder };
+      return;
+    }
+    await openFolder({ url, token, name: folder.name }, folder);
+    // A login the server forgot: openFolder asks for the password.
+  }
 
   /** The folders of a server, or none when it can't say (older server). */
   async function foldersOf(base: string): Promise<ServerFolder[]> {
@@ -146,10 +184,12 @@
       await openServer(chosen);
     } catch (e) {
       const message = e instanceof Error ? e.message : errorText(e);
-      if (/401|Unauthorized/i.test(message) && choosing) {
+      if (/401|Unauthorized/i.test(message)) {
         // A remembered login the server forgot (password changed): ask.
         rememberFolderToken(chosen.url, null);
-        choosing = { ...choosing, ask: folder };
+        const base = serverBase(chosen.url);
+        const folders = choosing?.folders ?? savedFolders[base] ?? [folder];
+        choosing = { base, folders, password: "", current: null, ask: folder };
       } else {
         failedToConnect(e, chosen.url);
       }
@@ -187,6 +227,7 @@
     // form to add one.
     if (inPhoneApp) {
       void refreshPlus();
+      refreshSavedFolders();
       // On a TV (Android TV), the interface made for the remote.
       // (VITE_PHOTOTEK_TV=1 makes a test build act as a TV, on a phone.)
       invoke<boolean>("is_television")
@@ -202,6 +243,7 @@
       return;
     }
     refreshRecents();
+    refreshSavedFolders();
     // A folder dropped on the window opens as a library, on the welcome
     // screen only: in a library the window has other things to do.
     const unlisten = getCurrentWebview().onDragDropEvent((event) => {
@@ -313,15 +355,16 @@
   }
 
   function closeLibrary() {
-    if (serverFolders.length > 1) {
+    if (inBrowser) {
       void showFolders();
       return;
     }
     library = null;
-    // Back to this computer's own libraries.
+    // Back to the list: this computer's libraries, and the servers with their folders.
     useServer(null);
-    if (inPhoneApp) servers = savedServers();
-    else refreshRecents();
+    servers = savedServers();
+    refreshSavedFolders();
+    if (!inPhoneApp) refreshRecents();
   }
 
   const dateFormat = new Intl.DateTimeFormat(locale, {
@@ -341,7 +384,7 @@
     <LibraryView
       {library}
       onclose={closeLibrary}
-      backLabel={serverFolders.length > 1 ? t("Folders") : inBrowser ? null : t("Libraries")}
+      backLabel={inBrowser ? (serverFolders.length > 1 ? t("Folders") : null) : t("Libraries")}
     />
   {/key}
   {#if onDemoPage}<DemoBanner />{/if}
@@ -431,16 +474,46 @@
         <h2>{t("Phototek servers")}</h2>
         <ul>
           {#each servers as entry (entry.url)}
-            <li>
-              <button class="recent" onclick={() => connect(entry.url, null, entry)} disabled={busy} title={entry.url}>
-                <span class="name">{entry.name ?? entry.url}</span>
-                <span class="path">{entry.url}</span>
-              </button>
+            {@const base = serverBase(entry.url)}
+            {@const folders = savedFolders[base]}
+            <li class:with-folders={folders}>
+              {#if folders}
+                <!-- A server with several folders: each one opens straight away. -->
+                <div class="server">
+                  <span class="name">{hostOf(base)}</span>
+                  <ul class="server-folders">
+                    {#each folders as folder (folder.id)}
+                      <li>
+                        <button
+                          class="recent folder"
+                          class:last={folderUrl(base, folder.id) === entry.url}
+                          onclick={() => openSavedFolder(entry, folder)}
+                          disabled={busy}
+                        >
+                          <span>{folder.name}</span>
+                          {#if folder.locked}
+                            <svg viewBox="0 0 16 16" width="14" height="14" aria-label={t("Password")}>
+                              <rect x="3.5" y="7" width="9" height="7" rx="1.5" />
+                              <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+                            </svg>
+                          {/if}
+                        </button>
+                      </li>
+                    {/each}
+                  </ul>
+                </div>
+              {:else}
+                <button class="recent" onclick={() => connect(entry.url, null, entry)} disabled={busy} title={entry.url}>
+                  <span class="name">{entry.name ?? entry.url}</span>
+                  <span class="path">{entry.url}</span>
+                </button>
+              {/if}
               <button
                 class="forget"
                 onclick={() => {
                   forgetServer(entry.url);
                   servers = savedServers();
+                  delete savedFolders[base];
                 }}
                 aria-label={t("Remove {name} from recent libraries", { name: entry.name ?? entry.url })}
                 title={t("Remove from list")}
@@ -692,6 +765,49 @@
     justify-content: flex-end;
     gap: 12px;
     margin-top: 4px;
+  }
+
+  .server {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 0 6px 14px;
+    text-align: left;
+  }
+
+  .server-folders {
+    margin: 6px 0 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+  }
+
+  .server-folders li + li {
+    border-top: none;
+  }
+
+  .recent.folder {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 7px;
+  }
+
+  .recent.folder.last {
+    font-weight: 600;
+  }
+
+  .recent.folder svg {
+    flex: none;
+    fill: none;
+    stroke: var(--text-dim);
+    stroke-width: 1.4;
+  }
+
+  li.with-folders .forget {
+    align-self: flex-start;
+    height: 40px;
   }
 
   .forget {
