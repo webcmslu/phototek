@@ -543,7 +543,77 @@
   // On a touch screen: swipe sideways to the next or previous photo, down
   // to close, and pinch to zoom.
   const touches = new Map<number, { x: number; y: number }>();
-  let swipe: { pointerId: number; startX: number; startY: number } | null = null;
+  let swipe: {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    /** Sideways ("x") or up and down ("y"), once the finger has made it clear. */
+    axis: "x" | "y" | null;
+    /** The last moves, for the speed of the flick. */
+    lastX: number;
+    lastAt: number;
+    speed: number;
+  } | null = null;
+
+  // --- Sliding to the next photo, as in Apple Photos --------------------------
+  // While a finger swipes sideways the photo follows it, with its neighbour
+  // coming in from the side; let go and it glides on, or back.
+
+  /** Space between two photos while they slide. */
+  const SLIDE_GAP = 24;
+  /** How far the photos are shifted sideways, in pixels. */
+  let shift = $state(0);
+  /** True while they glide to where they settle. */
+  let gliding = $state(false);
+  /** The index the neighbours are laid around: the old one until the new photo shows. */
+  let slidFrom = $state<number | null>(null);
+  /** The photo slid to: the track goes back to the middle once it is shown. */
+  let slidTo = $state<string | null>(null);
+  let glideTimer: ReturnType<typeof setTimeout> | undefined;
+  const around = $derived(slidFrom ?? index);
+  const neighbours = $derived(
+    ([-1, 1] as const)
+      .map((side) => ({ side, item: pages.get(around + side) }))
+      .filter(({ item }) => item !== undefined),
+  );
+
+  function glide(step: -1 | 0 | 1) {
+    clearTimeout(glideTimer);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    gliding = !reduced;
+    shift = -step * (stageWidth + SLIDE_GAP);
+    glideTimer = setTimeout(
+      () => {
+        gliding = false;
+        const target = step === 0 ? undefined : pages.get(index + step);
+        if (!target) {
+          shift = 0;
+          return;
+        }
+        slidFrom = index;
+        slidTo = target.fingerprint;
+        index += step;
+      },
+      reduced ? 0 : 300,
+    );
+  }
+
+  // The new photo is in the middle of the stage now: put the track back there.
+  $effect(() => {
+    if (slidTo !== null && photo?.fingerprint === slidTo) {
+      shift = 0;
+      slidFrom = null;
+      slidTo = null;
+    }
+  });
+  // Moved some other way (a key, the strip): no sliding left over.
+  $effect(() => {
+    if (slidFrom !== null && slidTo !== null && pages.get(index)?.fingerprint !== slidTo) {
+      shift = 0;
+      slidFrom = null;
+      slidTo = null;
+    }
+  });
   let pinch: { distance: number; scale: number } | null = null;
   const touchSpread = () => {
     const [a, b] = [...touches.values()];
@@ -558,12 +628,21 @@
       stage.setPointerCapture(event.pointerId);
       if (touches.size === 2) {
         pinch = { distance: touchSpread().distance, scale };
+        if (swipe?.axis === "x") glide(0);
         swipe = null;
         drag = null;
         return;
       }
       if (scale <= 1) {
-        swipe = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY };
+        swipe = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          axis: null,
+          lastX: event.clientX,
+          lastAt: performance.now(),
+          speed: 0,
+        };
         return;
       }
     }
@@ -579,6 +658,24 @@
         const spread = touchSpread();
         zoomTo((pinch.scale * spread.distance) / Math.max(1, pinch.distance), spread.x, spread.y);
         return;
+      }
+    }
+    if (swipe?.pointerId === event.pointerId && !editing) {
+      const dx = event.clientX - swipe.startX;
+      const dy = event.clientY - swipe.startY;
+      if (!swipe.axis && Math.hypot(dx, dy) > 10) swipe.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+      if (swipe.axis === "x" && slidTo === null) {
+        const now = performance.now();
+        if (now > swipe.lastAt) {
+          swipe.speed = (event.clientX - swipe.lastX) / (now - swipe.lastAt);
+          swipe.lastX = event.clientX;
+          swipe.lastAt = now;
+        }
+        clearTimeout(glideTimer);
+        gliding = false;
+        // Past the first or last photo it resists, like a rubber band.
+        const end = (dx > 0 && index === 0) || (dx < 0 && index === total - 1);
+        shift = end ? dx / 3 : dx;
       }
     }
     if (!drag || drag.pointerId !== event.pointerId) return;
@@ -598,9 +695,18 @@
     if (swipe?.pointerId === event.pointerId) {
       const dx = event.clientX - swipe.startX;
       const dy = event.clientY - swipe.startY;
+      const { axis, lastAt } = swipe;
+      // A finger that stopped before letting go isn't flicking.
+      const speed = performance.now() - lastAt < 80 ? swipe.speed : 0;
       swipe = null;
       const vertical = Math.abs(dy) > Math.abs(dx) * 1.5;
-      if (event.type !== "pointerup") {
+      if (axis === "x" && slidTo === null) {
+        // Far enough, or flicked: on to the neighbour. Otherwise back.
+        const step = dx < 0 ? 1 : -1;
+        const far = Math.abs(dx) > stageWidth * 0.3 || (Math.abs(speed) > 0.35 && Math.sign(speed) === -step);
+        const exists = index + step >= 0 && index + step < total;
+        glide(event.type === "pointerup" && far && exists && !editing ? step : 0);
+      } else if (event.type !== "pointerup") {
         // Cancelled.
       } else if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
       // On a phone, as in Apple Photos: swipe up for Info, down to put it away.
@@ -846,6 +952,24 @@
       onpointercancel={onpointerup}
       role="presentation"
     >
+      <div class="track" class:gliding style:transform={shift ? `translateX(${shift}px)` : null}>
+      {#if shift !== 0}
+        {#each neighbours as { side, item } (side)}
+          <div class="side" style:left="{side * (stageWidth + SLIDE_GAP)}px" aria-hidden="true">
+            {#if item?.edit}
+              <EditedImage
+                src={thumbUrl(item.fingerprint, "preview")}
+                edit={item.edit}
+                width={item.width ?? null}
+                height={item.height ?? null}
+                fit="contain"
+              />
+            {:else if item}
+              <img src={thumbUrl(item.fingerprint, "preview")} alt="" draggable="false" />
+            {/if}
+          </div>
+        {/each}
+      {/if}
       {#if photo?.video}
         <!-- Keyed, so that moving to another video starts a fresh player. -->
         {#key photo.fingerprint}
@@ -906,6 +1030,7 @@
           ></video>
         {/if}
       {/if}
+      </div>
       {#if notice}
         <p class="notice">{notice}</p>
       {/if}
@@ -1234,7 +1359,7 @@
     }
   }
 
-  .stage.landing > :is(img, video, .edited) {
+  .stage.landing > .track > :is(img, video, .edited) {
     visibility: hidden;
   }
 
@@ -1384,6 +1509,28 @@
     position: relative;
     overflow: hidden;
     touch-action: none;
+  }
+
+  /* The photo and, while swiping, its neighbours on each side. */
+  .track {
+    position: absolute;
+    inset: 0;
+  }
+
+  .track.gliding {
+    transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+
+  .side {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .side > :global(*) {
+    position: absolute;
+    inset: 0;
   }
 
   .stage.zoomed {
