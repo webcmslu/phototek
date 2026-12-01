@@ -242,8 +242,11 @@ const SEASONS: &[(&str, [u32; 3])] = &[
     ("herbst", [9, 10, 11]),
 ];
 
+/// A (month, day) in the year.
+type MonthDay = (u32, u32);
+
 /// Holidays photographed every year, as dates: they need no search by content.
-const HOLIDAYS: &[(&str, (u32, u32), (u32, u32))] = &[
+const HOLIDAYS: &[(&str, MonthDay, MonthDay)] = &[
     ("christmas", (12, 20), (12, 27)),
     ("xmas", (12, 20), (12, 27)),
     ("noel", (12, 20), (12, 27)),
