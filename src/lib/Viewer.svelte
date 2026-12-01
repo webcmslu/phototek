@@ -54,6 +54,8 @@
     /** Records organization changes, then reloads the listing. */
     apply: (ops: Op[]) => Promise<void>;
     onclose: () => void;
+    /** The photo flying in from its tile covers the stage's own for a moment. */
+    landing?: boolean;
   }
   let {
     pages,
@@ -66,6 +68,7 @@
     showingHidden,
     apply,
     onclose,
+    landing = false,
   }: Props = $props();
 
   const MAX_SCALE = 10;
@@ -831,6 +834,7 @@
     <div
       class="stage"
       class:zoomed={scale > 1}
+      class:landing
       bind:this={stage}
       bind:clientWidth={stageWidth}
       bind:clientHeight={stageHeight}
@@ -1215,6 +1219,23 @@
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
     background: #000;
     color: #f2f2f4;
+    animation: viewer-in 0.3s ease-out;
+  }
+
+  @keyframes viewer-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .viewer {
+      animation: none;
+    }
+  }
+
+  .stage.landing > :is(img, video, .edited) {
+    visibility: hidden;
   }
 
   .main {

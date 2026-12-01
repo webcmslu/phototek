@@ -703,6 +703,7 @@ const de: Record<string, string> = {
   "Create": "Erstellen",
   "For example: “Metz with Marie, summer 2023, with a sentimental song”": "Zum Beispiel: „Metz mit Marie, Sommer 2023, mit einem gefühlvollen Lied“",
   "More": "Mehr",
+  "Select photos": "Fotos auswählen",
 };
 
 export default de;

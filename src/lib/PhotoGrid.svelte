@@ -45,7 +45,21 @@
     onmonthslideshow?: (day: number) => void;
     /** A right-click on a photo. */
     oncontext?: (index: number, event: MouseEvent) => void;
+    /** Select mode on a touch screen: a tap ticks a photo instead of opening it. */
+    selecting?: boolean;
+    /**
+     * Selecting several photos at once: a finger sliding across them in select
+     * mode ("range", from the photo it started on), or a box drawn with the
+     * mouse ("box", the photos it touches; `additive` keeps the others).
+     */
+    onsweep?: (sweep: Sweep) => void;
+    /** The finger or the mouse button was lifted. */
+    onsweepend?: () => void;
   }
+
+  export type Sweep =
+    | { kind: "range"; anchor: number; index: number }
+    | { kind: "box"; indices: number[]; additive: boolean };
   let {
     groups,
     pages,
@@ -59,12 +73,15 @@
     shapes = null,
     onrange,
     onmonthslideshow,
+    selecting = false,
+    onsweep,
+    onsweepend,
   }: Props = $props();
 
   /** A plain click opens a photo, unless a selection is under way. */
   function onclick(event: MouseEvent, index: number) {
     if (event.shiftKey) ontoggle(index, true);
-    else if (event.ctrlKey || event.metaKey || selected.size > 0) ontoggle(index, false);
+    else if (event.ctrlKey || event.metaKey || selected.size > 0 || selecting) ontoggle(index, false);
     else onopen(index);
   }
 
@@ -341,17 +358,14 @@
   });
   $effect(() => onrange?.(shownDays));
 
-  const visible = $derived.by(() => {
+  type Cell = { index: number; x: number; y: number; width: number; height: number };
+
+  /** The section headers and the cells between two heights of the canvas. */
+  function cellsIn(viewTop: number, viewBottom: number): { headers: Section[]; cells: Cell[] } {
     const { sections, columns, cell, pitch } = layout;
     const headers: Section[] = [];
-    /** `size` is the cell's width and height in pixels. */
-    const cells: { index: number; x: number; y: number; width: number; height: number }[] = [];
-    if (sections.length === 0 || cell <= 0) return { headers, cells, first: 0, last: -1 };
-
-    // A phone scrolls faster than the network: its thumbnails start further ahead.
-    const ahead = compact ? OVERSCAN * 2 : OVERSCAN;
-    const viewTop = scrollTop - ahead;
-    const viewBottom = scrollTop + clientHeight + ahead;
+    const cells: Cell[] = [];
+    if (sections.length === 0 || cell <= 0) return { headers, cells };
     if (layout.river) {
       const rows = layout.riverRows;
       // First row reaching into the view, by binary search on `top`.
@@ -407,6 +421,13 @@
         }
       }
     }
+    return { headers, cells };
+  }
+
+  const visible = $derived.by(() => {
+    // A phone scrolls faster than the network: its thumbnails start further ahead.
+    const ahead = compact ? OVERSCAN * 2 : OVERSCAN;
+    const { headers, cells } = cellsIn(scrollTop - ahead, scrollTop + clientHeight + ahead);
     let first = 0;
     let last = -1;
     if (cells.length > 0) {
@@ -438,6 +459,141 @@
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0;
       scrollTop = scroller.scrollTop;
+    });
+  }
+
+  /** Where the photo at `index` is on screen, if it is in view. */
+  export function cellRect(index: number): { left: number; top: number; width: number; height: number } | null {
+    const top = scroller.scrollTop;
+    const hit = cellsIn(top, top + clientHeight).cells.find((cell) => cell.index === index);
+    if (!hit) return null;
+    const origin = canvas.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    const box = { left: origin.left + hit.x, top: origin.top + hit.y, width: hit.width, height: hit.height };
+    if (box.top + box.height <= view.top || box.top >= view.bottom) return null;
+    return box;
+  }
+
+  // --- Selecting several photos at once ----------------------------------------
+  // With the mouse, a drag draws a box; on a touch screen in select mode, a
+  // finger sliding sideways across the photos ticks them all, and then up or
+  // down, as in Apple Photos. A vertical start scrolls as usual. Near the top
+  // or the bottom, the grid scrolls on its own.
+
+  let canvas: HTMLDivElement;
+  let sweeping: {
+    pointer: number;
+    mouse: boolean;
+    /** Where it started: canvas coordinates for the mouse, the screen for a finger. */
+    x: number;
+    y: number;
+    anchor: number;
+    additive: boolean;
+    active: boolean;
+    clientX: number;
+    clientY: number;
+  } | null = null;
+  let box = $state<{ x: number; y: number; width: number; height: number } | null>(null);
+  /** The click that ends a sweep mustn't open or tick a photo. */
+  let swallowClick = false;
+  let edgeFrame = 0;
+
+  function indexAt(clientX: number, clientY: number): number | null {
+    const cell = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>(".cell");
+    return cell && canvas.contains(cell) ? Number(cell.dataset.index) : null;
+  }
+
+  function canvasPoint(clientX: number, clientY: number) {
+    const origin = canvas.getBoundingClientRect();
+    return { x: clientX - origin.left, y: clientY - origin.top };
+  }
+
+  function sweepDown(event: PointerEvent) {
+    if (event.button !== 0 || !onsweep) return;
+    const target = event.target as Element;
+    if (target.closest(".play, .check")) return;
+    if (event.pointerType === "mouse") {
+      const { x, y } = canvasPoint(event.clientX, event.clientY);
+      const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+      sweeping = { pointer: event.pointerId, mouse: true, x, y, anchor: -1, additive, active: false, clientX: event.clientX, clientY: event.clientY };
+    } else if (selecting) {
+      const anchor = indexAt(event.clientX, event.clientY);
+      if (anchor === null) return;
+      sweeping = { pointer: event.pointerId, mouse: false, x: event.clientX, y: event.clientY, anchor, additive: true, active: false, clientX: event.clientX, clientY: event.clientY };
+    }
+  }
+
+  function sweepMove(event: PointerEvent) {
+    if (!sweeping || event.pointerId !== sweeping.pointer) return;
+    sweeping.clientX = event.clientX;
+    sweeping.clientY = event.clientY;
+    if (!sweeping.active) {
+      if (sweeping.mouse) {
+        const { x, y } = canvasPoint(event.clientX, event.clientY);
+        if (Math.hypot(x - sweeping.x, y - sweeping.y) < 6) return;
+      } else {
+        const dx = event.clientX - sweeping.x;
+        const dy = event.clientY - sweeping.y;
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        // Up or down first: the finger scrolls.
+        if (Math.abs(dy) > Math.abs(dx)) {
+          sweeping = null;
+          return;
+        }
+      }
+      sweeping.active = true;
+      canvas.setPointerCapture(event.pointerId);
+    }
+    event.preventDefault();
+    sweepUpdate();
+    edgeScroll();
+  }
+
+  function sweepUpdate() {
+    if (!sweeping?.active) return;
+    if (sweeping.mouse) {
+      const point = canvasPoint(sweeping.clientX, sweeping.clientY);
+      const x = Math.max(0, Math.min(point.x, sweeping.x));
+      const y = Math.max(0, Math.min(point.y, sweeping.y));
+      const width = Math.abs(point.x - sweeping.x);
+      const height = Math.abs(point.y - sweeping.y);
+      box = { x, y, width, height };
+      const indices = cellsIn(y, y + height)
+        .cells.filter((cell) => cell.x < x + width && cell.x + cell.width > x && cell.y < y + height && cell.y + cell.height > y)
+        .map((cell) => cell.index);
+      onsweep?.({ kind: "box", indices, additive: sweeping.additive });
+    } else {
+      const index = indexAt(sweeping.clientX, sweeping.clientY);
+      if (index !== null) onsweep?.({ kind: "range", anchor: sweeping.anchor, index });
+    }
+  }
+
+  function sweepUp(event: PointerEvent) {
+    if (!sweeping || event.pointerId !== sweeping.pointer) return;
+    if (sweeping.active) {
+      swallowClick = true;
+      setTimeout(() => (swallowClick = false), 0);
+      onsweepend?.();
+    }
+    sweeping = null;
+    box = null;
+  }
+
+  /** Scrolls while the pointer is held near the top or the bottom. */
+  function edgeScroll() {
+    if (edgeFrame) return;
+    edgeFrame = requestAnimationFrame(() => {
+      edgeFrame = 0;
+      if (!sweeping?.active) return;
+      const view = scroller.getBoundingClientRect();
+      const EDGE = 56;
+      let speed = 0;
+      if (sweeping.clientY < view.top + EDGE) speed = -(view.top + EDGE - sweeping.clientY) / 3;
+      else if (sweeping.clientY > view.bottom - EDGE) speed = (sweeping.clientY - view.bottom + EDGE) / 3;
+      if (speed === 0) return;
+      scroller.scrollTop += Math.round(speed);
+      sweepUpdate();
+      edgeScroll();
     });
   }
 
@@ -520,9 +676,24 @@
   });
 </script>
 
-<div class="frame" class:compact class:zoom-target={startAt !== null} bind:this={frame}>
+<div class="frame" class:compact class:selecting class:zoom-target={startAt !== null} bind:this={frame}>
 <div class="scroller" bind:this={scroller} bind:clientWidth bind:clientHeight {onscroll}>
-  <div class="canvas" style:height="{layout.height}px">
+  <div
+    class="canvas"
+    style:height="{layout.height}px"
+    bind:this={canvas}
+    role="presentation"
+    onpointerdown={sweepDown}
+    onpointermove={sweepMove}
+    onpointerup={sweepUp}
+    onpointercancel={sweepUp}
+    onclickcapture={(event) => {
+      if (!swallowClick) return;
+      swallowClick = false;
+      event.stopPropagation();
+      event.preventDefault();
+    }}
+  >
     {#each visible.headers as section (section.day)}
       {#if section.day !== null}
         <header style:transform="translateY({section.top}px)" style:height="{section.headerHeight}px">
@@ -554,6 +725,7 @@
       {@const isSelected = selected.has(cell.index)}
       <div
         class="cell"
+        data-index={cell.index}
         class:selected={isSelected}
         style:transform="translate({cell.x}px, {cell.y}px)"
         style:width="{cell.width}px"
@@ -616,6 +788,9 @@
         </button>
       </div>
     {/each}
+    {#if box}
+      <div class="box" style:transform="translate({box.x}px, {box.y}px)" style:width="{box.width}px" style:height="{box.height}px"></div>
+    {/if}
   </div>
   <!-- Room under the last photos for the phone's floating Years · Months · All. -->
   {#if compact}<div class="below"></div>{/if}
@@ -964,6 +1139,26 @@
   .cell.selected .check {
     border-color: var(--accent);
     background: var(--accent);
+  }
+
+  /* Select mode: every photo shows its circle, and a sideways slide selects. */
+  .selecting .check {
+    opacity: 1;
+  }
+
+  .selecting .canvas {
+    touch-action: pan-y;
+  }
+
+  .box {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    pointer-events: none;
   }
 
   img {

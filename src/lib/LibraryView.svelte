@@ -42,6 +42,7 @@
     type Only,
     type Op,
     type PhotoItem,
+    thumbUrl,
     type ScanProgress,
     type ScanSummary,
     type ThumbSummary,
@@ -1024,7 +1025,7 @@
       if (!mod && !event.altKey && selected.size > 0) {
         if (event.key === "Escape" && !(filterMenuOpen || sortMenuOpen || scanMenuOpen || gearOpen)) {
           event.preventDefault();
-          selected.clear();
+          stopSelecting();
           return;
         }
         if (event.key === "Enter") {
@@ -1160,6 +1161,40 @@
   /** Changes when face grouping is switched on or off in Settings. */
   let facesRevision = $state(0);
   let selectionAnchor: number | null = null;
+  /** Select mode on a touch screen ("Select", as in Apple Photos). */
+  let selecting = $state(false);
+  /** The selection when a sweep started, and whether it ticks or unticks. */
+  let sweepBase: Set<number> | null = null;
+  let sweepOn = true;
+
+  /** A finger sliding across the photos, or a box drawn with the mouse. */
+  function sweep(
+    move: { kind: "range"; anchor: number; index: number } | { kind: "box"; indices: number[]; additive: boolean },
+  ) {
+    if (!sweepBase) {
+      sweepBase = new Set(selected);
+      sweepOn = move.kind === "box" || !sweepBase.has(move.anchor);
+    }
+    const target = new Set(move.kind === "box" && !move.additive ? [] : sweepBase);
+    if (move.kind === "range") {
+      const from = Math.min(move.anchor, move.index);
+      const to = Math.max(move.anchor, move.index);
+      for (let i = from; i <= to; i++) {
+        if (sweepOn) target.add(i);
+        else target.delete(i);
+      }
+      selectionAnchor = move.index;
+    } else {
+      for (const i of move.indices) target.add(i);
+    }
+    for (const i of [...selected]) if (!target.has(i)) selected.delete(i);
+    for (const i of target) if (!selected.has(i)) selected.add(i);
+  }
+
+  function stopSelecting() {
+    selected.clear();
+    selecting = false;
+  }
 
   // Start afresh whenever something else is listed.
   $effect(() => {
@@ -1174,6 +1209,7 @@
       viewerIndex = null;
       selected.clear();
       selectionAnchor = null;
+      selecting = false;
       cancelAlbumEdits();
       loadGroups(target);
     });
@@ -1227,10 +1263,75 @@
     loadSidebar();
   }
 
+  // --- The photo flying between its tile and the viewer, as in Apple Photos ---
+
+  type Box = { left: number; top: number; width: number; height: number };
+  let flight = $state<{ src: string; from: Box; to: Box; closing: boolean } | null>(null);
+  /** The viewer keeps its photo hidden while the flying one lands on it. */
+  let landing = $state(false);
+
+  const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /** The photo fitted in the viewer's stage, as the viewer shows it. */
+  function shownBox(photo: PhotoItem): Box | null {
+    const stage = document.querySelector(".viewer .stage")?.getBoundingClientRect();
+    if (!stage || !photo.width || !photo.height || stage.width === 0) return null;
+    const scale = Math.min(stage.width / photo.width, stage.height / photo.height);
+    const width = photo.width * scale;
+    const height = photo.height * scale;
+    return { left: stage.left + (stage.width - width) / 2, top: stage.top + (stage.height - height) / 2, width, height };
+  }
+
+  /** Edited photos are cropped or turned: they open without flying. */
+  const canFly = (photo: PhotoItem | undefined): photo is PhotoItem => !!photo && !photo.edit && !stillMotion();
+
+  async function openPhoto(index: number) {
+    const photo = pages.get(index);
+    const from = grid?.cellRect(index) ?? null;
+    viewerIndex = index;
+    if (!canFly(photo) || !from) return;
+    landing = true;
+    await tick();
+    const to = shownBox(photo);
+    if (!to || viewerIndex !== index) {
+      landing = false;
+      return;
+    }
+    flight = { src: thumbUrl(photo.fingerprint, from.width > 320 ? "preview" : "grid"), from, to, closing: false };
+  }
+
   function closeViewer() {
     const index = viewerIndex;
+    const photo = index === null ? undefined : pages.get(index);
+    const from = canFly(photo) ? shownBox(photo) : null;
     viewerIndex = null;
-    if (index !== null) grid?.reveal(index);
+    landing = false;
+    if (index === null) return;
+    grid?.reveal(index);
+    const to = grid?.cellRect(index);
+    if (photo && from && to) flight = { src: thumbUrl(photo.fingerprint, "preview"), from, to, closing: true };
+  }
+
+  /** Moves the flying photo from its start to its end, then lets it go. */
+  function fly(node: HTMLElement, trip: { from: Box; to: Box; closing: boolean }) {
+    const frame = (box: Box) => ({
+      left: `${box.left}px`,
+      top: `${box.top}px`,
+      width: `${box.width}px`,
+      height: `${box.height}px`,
+    });
+    const animation = node.animate([frame(trip.from), frame(trip.to)], {
+      duration: trip.closing ? 280 : 340,
+      easing: "cubic-bezier(0.2, 0.9, 0.25, 1)",
+      fill: "forwards",
+    });
+    animation.finished
+      .catch(() => {})
+      .then(() => {
+        flight = null;
+        landing = false;
+      });
+    return { destroy: () => animation.cancel() };
   }
 
   // --- Organizing ----------------------------------------------------------------
@@ -1619,7 +1720,7 @@
 
 <div
   class="library"
-  class:chrome-hidden={chromeHidden && selected.size === 0 && !searchOpen && !toolsOpen}
+  class:chrome-hidden={chromeHidden && selected.size === 0 && !selecting && !searchOpen && !toolsOpen}
   onscrollcapture={onLibraryScroll}
 >
   <header class:searching={searchOpen || searchText !== ""}>
@@ -2059,6 +2160,9 @@
       <div class="toolbar">
         {#if selected.size > 0}
           <strong>{t("{n} selected", { n: selected.size })}</strong>
+          {#if selecting}
+            <button class="secondary" onclick={stopSelecting}>{t("Cancel")}</button>
+          {/if}
           <button class="secondary deselect" onclick={() => selected.clear()} title={t("Deselect all (Esc)")}>
             ✕ {t("Deselect all")}
           </button>
@@ -2135,6 +2239,10 @@
           >
             {t("Export…")}
           </button>
+        {:else if selecting}
+          <strong>{t("Select photos")}</strong>
+          <span class="spacer"></span>
+          <button class="secondary" onclick={stopSelecting}>{t("Cancel")}</button>
         {:else if renaming !== null}
           <form onsubmit={submitRename}>
             <input
@@ -2229,6 +2337,12 @@
             aria-label={t("Thumbnail size")}
             title={t("Thumbnail size (Ctrl/Cmd + and -)")}
           />
+          <!-- On a touch screen, photos are selected after tapping this. -->
+          <button
+            class="secondary select-toggle"
+            disabled={listedTotal === 0 || viewMode !== "all"}
+            onclick={() => (selecting = true)}>{t("Select")}</button
+          >
           <!-- On a phone, the tools below hide behind this button. -->
           <button
             class="secondary icon more-tools"
@@ -2490,9 +2604,12 @@
             shapes={gridShapes}
             onrange={setShownRange}
             startAt={startDay}
-            onopen={(index) => (viewerIndex = index)}
+            onopen={openPhoto}
             oncontext={photoMenu}
             ontoggle={toggleSelected}
+            {selecting}
+            onsweep={sweep}
+            onsweepend={() => (sweepBase = null)}
             onmonthslideshow={slideshowOfMonth}
           />
         {:else if groupsLoaded}
@@ -2626,10 +2743,47 @@
     showingHidden={listing.kind === "hidden"}
     {apply}
     onclose={closeViewer}
+    {landing}
   />
+{/if}
+{#if flight}
+  {#if flight.closing}<div class="flight-shade" aria-hidden="true"></div>{/if}
+  <div class="flight" use:fly={flight} aria-hidden="true">
+    <img src={flight.src} alt="" draggable="false" />
+  </div>
 {/if}
 
 <style>
+  .flight {
+    position: fixed;
+    z-index: 11;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .flight img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* The viewer's black, fading as the photo flies back to its tile. */
+  .flight-shade {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    background: #000;
+    pointer-events: none;
+    animation: shade-out 0.28s ease-out forwards;
+  }
+
+  @keyframes shade-out {
+    to {
+      opacity: 0;
+    }
+  }
+
   .library {
     display: flex;
     flex-direction: column;
@@ -3240,8 +3394,19 @@
   .drawer-button,
   .drawer-backdrop,
   .search-toggle,
-  .more-tools {
+  .toolbar button.more-tools {
     display: none;
+  }
+
+  /* "Select" is for touch screens; a mouse has the circles and Cmd/Shift. */
+  .select-toggle {
+    display: none;
+  }
+
+  @media (hover: none) {
+    .select-toggle {
+      display: inline-block;
+    }
   }
 
   /* The view's tools sit in the toolbar's row; on a phone they fold behind "⋯". */
@@ -3329,6 +3494,34 @@
 
     .resizer {
       display: none;
+    }
+  }
+
+  /* A phone, or a tablet held upright: the view's tools fold behind "⋯". */
+  @media (max-width: 700px), (max-width: 1100px) and (pointer: coarse) {
+    .toolbar {
+      position: relative;
+    }
+
+    .toolbar button.more-tools {
+      display: inline-grid;
+    }
+
+    .tools {
+      display: none;
+    }
+
+    .tools.open {
+      position: absolute;
+      top: calc(100% - 4px);
+      right: 10px;
+      z-index: 30;
+      display: flex;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: 0 8px 28px rgb(0 0 0 / 0.25);
     }
   }
 
@@ -3432,25 +3625,16 @@
     }
 
     .more-tools {
-      display: inline-grid;
       margin-left: auto;
     }
 
-    .tools {
-      display: none;
+    .select-toggle {
+      margin-left: auto;
+      border-radius: 16px;
     }
 
-    .tools.open {
-      position: absolute;
-      top: calc(100% - 4px);
-      right: 10px;
-      z-index: 30;
-      display: flex;
-      gap: 6px;
-      padding: 8px;
-      border-radius: 14px;
-      background: var(--surface);
-      box-shadow: 0 8px 28px rgb(0 0 0 / 0.25);
+    .select-toggle + .more-tools {
+      margin-left: 0;
     }
 
     /* Years, Months and All float at the bottom, as in Apple Photos. */
@@ -3584,13 +3768,20 @@
   }
 
   .title {
+    flex: 0 1 auto;
+    min-width: 3em;
     font-size: 15px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  /* The count gives way first, so that the title stays readable. */
   .dim {
+    flex: 0 1000 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 12px;
     color: var(--text-dim);
     white-space: nowrap;
