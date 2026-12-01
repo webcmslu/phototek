@@ -356,7 +356,8 @@
     pages.load(wanted).then((loaded) => {
       if (wanted !== index) return;
       loadedPhoto = loaded;
-      for (const neighbour of [wanted + 1, wanted - 1]) {
+      // Two on each side: a quick flick shows the second before it settles.
+      for (const neighbour of [wanted + 1, wanted - 1, wanted + 2, wanted - 2]) {
         pages.load(neighbour).then((item) => {
           if (item) new Image().src = thumbUrl(item.fingerprint, "preview");
         });
@@ -415,7 +416,12 @@
 
   function go(step: number) {
     const next = index + step;
-    if (next >= 0 && next < total) index = next;
+    if (next < 0 || next >= total) return;
+    // A key or the strip during a glide: no sliding left over.
+    cancelAnimationFrame(glideFrame);
+    glideFrame = 0;
+    shift = 0;
+    index = next;
   }
 
   /** Keeps the image from being dragged further than its own edge. */
@@ -563,18 +569,36 @@
   const SLIDE_GAP = 24;
   /** How far the photos are shifted sideways, in pixels. */
   let shift = $state(0);
-  /** The index the neighbours are laid around: the old one until the new photo shows. */
-  let slidFrom = $state<number | null>(null);
-  /** The photo slid to: the track goes back to the middle once it is shown. */
-  let slidTo = $state<string | null>(null);
   /** The animation frame of the glide running, or 0. */
   let glideFrame = 0;
-  const around = $derived(slidFrom ?? index);
   const neighbours = $derived(
     ([-1, 1] as const)
-      .map((side) => ({ side, item: pages.get(around + side) }))
+      .map((side) => ({ side, item: pages.get(index + side) }))
       .filter(({ item }) => item !== undefined),
   );
+
+  /**
+   * Makes the neighbour on `step`'s side the current photo, at once and
+   * where it is on screen: the track is laid around it and keeps its place.
+   * Done as soon as it covers more of the screen than the current one, so
+   * a finger that catches a glide, or swipes far, carries on from it.
+   */
+  function moveOn(step: -1 | 1): boolean {
+    const next = pages.get(index + step);
+    if (!next) return false;
+    const width = stageWidth + SLIDE_GAP;
+    shift += step * width;
+    if (swipe) swipe.base += step * width;
+    loadedPhoto = next;
+    index += step;
+    return true;
+  }
+
+  /** Moves on while a neighbour covers more of the screen than the current photo. */
+  function settleShift() {
+    const half = (stageWidth + SLIDE_GAP) / 2;
+    while (Math.abs(shift) > half && moveOn(shift < 0 ? 1 : -1)) {}
+  }
 
   /**
    * Glides the photos to where they settle: one photo on (`step` 1 or -1) or
@@ -587,15 +611,8 @@
     const target = -step * (stageWidth + SLIDE_GAP);
     const arrive = () => {
       glideFrame = 0;
-      const next = step === 0 ? undefined : pages.get(index + step);
-      if (!next) {
-        shift = 0;
-        return;
-      }
-      shift = target;
-      slidFrom = index;
-      slidTo = next.fingerprint;
-      index += step;
+      if (step !== 0) moveOn(step);
+      shift = 0;
     };
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return arrive();
     // Critically damped: no bounce. Settles in about 0.6 s, like iOS paging.
@@ -635,22 +652,6 @@
     return (last.x - first.x) / Math.max(1, last.at - first.at);
   }
 
-  // The new photo is in the middle of the stage now: put the track back there.
-  $effect(() => {
-    if (slidTo !== null && photo?.fingerprint === slidTo) {
-      shift = 0;
-      slidFrom = null;
-      slidTo = null;
-    }
-  });
-  // Moved some other way (a key, the strip): no sliding left over.
-  $effect(() => {
-    if (slidFrom !== null && slidTo !== null && pages.get(index)?.fingerprint !== slidTo) {
-      shift = 0;
-      slidFrom = null;
-      slidTo = null;
-    }
-  });
   let pinch: { distance: number; scale: number } | null = null;
   const touchSpread = () => {
     const [a, b] = [...touches.values()];
@@ -684,6 +685,7 @@
           base: shift,
           samples: [{ x: event.clientX, at: performance.now() }],
         };
+        if (caught) settleShift();
         return;
       }
     }
@@ -705,13 +707,14 @@
       const dx = event.clientX - swipe.startX;
       const dy = event.clientY - swipe.startY;
       if (!swipe.axis && Math.hypot(dx, dy) > 10) swipe.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
-      if (swipe.axis === "x" && slidTo === null) {
+      if (swipe.axis === "x") {
         swipe.samples.push({ x: event.clientX, at: performance.now() });
         if (swipe.samples.length > 8) swipe.samples.shift();
         const wanted = swipe.base + dx;
         // Past the first or last photo it resists, like a rubber band.
         const end = (wanted > 0 && index === 0) || (wanted < 0 && index === total - 1);
         shift = end ? wanted / 3 : wanted;
+        settleShift();
       }
     }
     if (!drag || drag.pointerId !== event.pointerId) return;
@@ -735,15 +738,19 @@
       const speed = fingerSpeed(samples);
       swipe = null;
       const vertical = Math.abs(dy) > Math.abs(dx) * 1.5;
-      if (axis === "x" && slidTo === null) {
+      if (axis === "x") {
         // Flicked: on the way it was flicked. Otherwise on if past a third,
         // else back.
-        const flicked = Math.abs(speed) > 0.3;
-        const step = flicked ? (speed < 0 ? 1 : -1) : shift < 0 ? 1 : -1;
-        const far = flicked || Math.abs(shift) > stageWidth * 0.3;
+        // A flick only goes on to the photo showing on the side it goes
+        // to: one already half past the middle is the current one now.
+        // A flick back the other way brings it back.
+        const fast = Math.abs(speed) > 0.3;
+        const flickedOn = fast && Math.sign(speed) === Math.sign(shift);
+        const step = shift < 0 ? 1 : -1;
+        const far = flickedOn || (!fast && Math.abs(shift) > stageWidth * 0.3);
         const exists = index + step >= 0 && index + step < total;
         const onward = event.type === "pointerup" && far && exists && !editing;
-        glide(onward ? step : 0, exists ? speed : 0);
+        glide(onward ? step : 0, exists || !flickedOn ? speed : 0);
       } else if (event.type !== "pointerup") {
         // Cancelled.
       } else if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
@@ -1004,6 +1011,8 @@
                 fit="contain"
               />
             {:else if item}
+              <!-- The grid thumbnail (seen in the grid, so likely at hand) until the preview comes. -->
+              <img src={thumbUrl(item.fingerprint, "grid")} alt="" draggable="false" />
               <img src={thumbUrl(item.fingerprint, "preview")} alt="" draggable="false" />
             {/if}
           </div>
@@ -1049,6 +1058,15 @@
           </div>
         {/if}
       {:else if src}
+        {#if photo && fullSizeReady !== photo.fingerprint}
+          <img
+            src={thumbUrl(photo.fingerprint, "grid")}
+            alt=""
+            aria-hidden="true"
+            draggable="false"
+            style:transform="translate({x}px, {y}px) scale({scale})"
+          />
+        {/if}
         <img
           bind:this={image}
           {src}
