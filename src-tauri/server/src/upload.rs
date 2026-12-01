@@ -239,8 +239,7 @@ mod tests {
     fn photos_land_in_the_phones_folder_once() {
         let photos = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
-        let library =
-            Library::open(photos.path().into(), data.path().into(), false, false).unwrap();
+        let library = Library::for_test(photos.path(), data.path());
         let send = |name: &str, bytes: &[u8]| {
             let part = photos.path().join(format!("{name}.part"));
             std::fs::write(&part, bytes).unwrap();

@@ -1,8 +1,8 @@
 //! Who may use the server. With no `PHOTOTEK_PASSWORD`, everyone on the
 //! network. With one, either:
-//! - a browser, which asks for it itself (HTTP Basic, any user name); or
-//! - an app (the desktop app, the mobile apps), which logs in once with
-//!   `POST /api/login` and gets a token for its requests: in the
+//! - HTTP Basic (any user name), for scripts; or
+//! - the interface (in a browser, the desktop app, the mobile apps), which
+//!   logs in once with `POST /api/login` and gets a token for its requests: in the
 //!   `Authorization: Bearer` header, or as `?t=` on photo and thumbnail
 //!   URLs (an `<img>` can't send headers). Tokens are kept in
 //!   `<data>/sessions.json` and survive restarts; changing the password
@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -59,6 +59,11 @@ impl Access {
     }
 
     /// Compared through hashes, so the time taken says nothing about the password.
+    /// True when a password is asked.
+    pub fn locked(&self) -> bool {
+        self.password.is_some()
+    }
+
     fn password_matches(&self, given: &str) -> bool {
         self.password.as_deref().is_none_or(|password| {
             blake3::hash(given.as_bytes()) == blake3::hash(password.as_bytes())
@@ -139,18 +144,12 @@ pub async fn login(State(access): State<Arc<Access>>, Json(login): Json<Login>) 
 }
 
 pub async fn require(State(access): State<Arc<Access>>, request: Request, next: Next) -> Response {
-    if request.uri().path() == "/api/login" || access.allows(&request) {
+    if access.allows(&request) {
         return next.run(request).await;
     }
-    let mut response = StatusCode::UNAUTHORIZED.into_response();
-    // Browsers then ask for the password; apps log in instead.
-    if !request.uri().path().starts_with("/api/") {
-        response.headers_mut().insert(
-            header::WWW_AUTHENTICATE,
-            HeaderValue::from_static("Basic realm=\"Phototek\", charset=\"UTF-8\""),
-        );
-    }
-    response
+    // No `WWW-Authenticate`: the interface asks for the password itself
+    // (browsers would otherwise ask for it too, for every folder).
+    StatusCode::UNAUTHORIZED.into_response()
 }
 
 #[cfg(test)]

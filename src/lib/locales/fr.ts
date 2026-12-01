@@ -716,6 +716,16 @@ const fr: Record<string, string> = {
   "Freeing room…": "Libération de la place…",
   "{size} freed.": "{size} libérés.",
   "Measuring…": "Mesure en cours…",
+  "Add a folder…": "Ajouter un dossier…",
+  "Admin password": "Mot de passe administrateur",
+  "Also at the server's own address": "Aussi à l'adresse du serveur",
+  "Asked to change these settings. Each folder above has its own password.": "Demandé pour modifier ces réglages. Chaque dossier ci-dessus a son propre mot de passe.",
+  "Choose a folder": "Choisissez un dossier",
+  "Keep its password": "Garder son mot de passe",
+  "Libraries": "Bibliothèques",
+  "Password (none if empty)": "Mot de passe (aucun si vide)",
+  "Photo folders": "Dossiers de photos",
+  "The server settings have their own password.": "Les réglages du serveur ont leur propre mot de passe.",
 };
 
 export default fr;

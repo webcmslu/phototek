@@ -4,14 +4,58 @@
   before, or the demo.
 -->
 <script lang="ts">
+  import { onMount } from "svelte";
+  import FolderPicker from "../lib/FolderPicker.svelte";
   import { errorText, t } from "../lib/i18n";
-  import { DEMO_SERVER, logIn, savedServers, saveServer, serverUrl, type Server } from "../lib/platform";
+  import {
+    DEMO_SERVER,
+    listFolders,
+    logIn,
+    rememberFolderToken,
+    savedServers,
+    saveServer,
+    serverUrl,
+    type Server,
+    type ServerFolder,
+  } from "../lib/platform";
+  import { focusFirst } from "./remote";
 
   interface Props {
     /** Told once the server answered; it opens the library. */
     onconnected: (server: Server) => Promise<void>;
+    /** A server whose folders are shown straight away ("Folders" on the home screen). */
+    base?: string | null;
   }
-  let { onconnected }: Props = $props();
+  let { onconnected, base = null }: Props = $props();
+
+  /** The folders of a server with several, to choose one. */
+  let choosing = $state<{ base: string; folders: ServerFolder[]; password: string } | null>(null);
+
+  async function showFolders(url: string, typed: string): Promise<boolean> {
+    const folders = (await listFolders(url).catch(() => null))?.folders ?? [];
+    if (folders.length < 2) return false;
+    choosing = { base: url, folders, password: typed };
+    setTimeout(focusFirst);
+    return true;
+  }
+
+  onMount(() => {
+    if (base) void showFolders(base, "");
+  });
+
+  async function openFolder(server: Server) {
+    busy = true;
+    error = null;
+    try {
+      rememberFolderToken(server.url, server.token);
+      await onconnected(server);
+      saveServer(server);
+    } catch (e) {
+      error = e instanceof Error ? e.message : errorText(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   let address = $state("");
   let password = $state("");
@@ -23,6 +67,7 @@
     busy = true;
     error = null;
     try {
+      if (!known && (await showFolders(url, typedPassword ?? ""))) return;
       const token = typedPassword === null ? (known?.token ?? null) : await logIn(url, typedPassword);
       const server = { url, token, name: known?.name };
       await onconnected(server);
@@ -43,6 +88,18 @@
   <h1>Phototek</h1>
   <p class="lead">{t("Your photos, from the Phototek server on your NAS.")}</p>
 
+  {#if choosing}
+    <div class="tv-folders">
+      <FolderPicker
+        base={choosing.base}
+        folders={choosing.folders}
+        password={choosing.password}
+        onopen={(server) => openFolder(server)}
+        oncancel={() => ((choosing = null), setTimeout(focusFirst))}
+      />
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+    </div>
+  {:else}
   <form
     onsubmit={(event) => {
       event.preventDefault();
@@ -72,6 +129,7 @@
       <button data-focus onclick={() => connect(DEMO_SERVER, "")} disabled={busy}>{t("Try the demo")}</button>
     {/if}
   </div>
+  {/if}
 </div>
 
 <style>
@@ -138,5 +196,26 @@
   .error {
     margin: 24px 0 0;
     color: var(--danger);
+  }
+
+  /* The folder list, at TV size. */
+  .tv-folders {
+    width: 760px;
+  }
+
+  .tv-folders :global(h2) {
+    font-size: 32px;
+  }
+
+  .tv-folders :global(li button),
+  .tv-folders :global(input) {
+    padding: 20px 28px;
+    border-width: 2px;
+    border-radius: 14px;
+    font-size: 30px;
+  }
+
+  .tv-folders :global(.folders) {
+    width: 100%;
   }
 </style>

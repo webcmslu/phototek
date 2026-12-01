@@ -29,8 +29,10 @@
     onlisting: (title: string, listing: Listing) => void;
     onmemory: (memory: Memory) => void;
     onservers: () => void;
+    /** The server has several folders: the button switches between them. */
+    hasFolders?: boolean;
   }
-  let { libraryPath, libraryName, onlisting, onmemory, onservers }: Props = $props();
+  let { libraryPath, libraryName, onlisting, onmemory, onservers, hasFolders = false }: Props = $props();
 
   let rows = $state<Collections | null>(null);
   let people = $state<Person[]>([]);
@@ -79,7 +81,7 @@
 <div class="home">
   <header>
     <h1>{libraryName}</h1>
-    <button data-focus class="small" onclick={onservers}>{t("Phototek servers")}</button>
+    <button data-focus class="small" onclick={onservers}>{hasFolders ? t("Folders") : t("Phototek servers")}</button>
   </header>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}

@@ -1,13 +1,15 @@
-//! Phototek on a NAS. Indexes one photo folder where it is stored (fast:
+//! Phototek on a NAS. Indexes photo folders where they are stored (fast:
 //! the disk is local), makes the thumbnails, finds the people and works out
-//! the memories, and serves all of it over HTTP:
+//! the memories, and serves all of it over HTTP. Each folder (library) is
+//! at `/l/<id>/`, and the first one also at `/`, as when there was only one:
 //!
-//! - `POST /api/<command>` answers the same commands as the desktop app's
+//! - `POST …/api/<command>` answers the same commands as the desktop app's
 //!   Tauri commands, with the same arguments and results in JSON, so the
 //!   same interface runs in a browser, on a phone or on a TV;
-//! - `GET /thumb/<grid|preview>/<fingerprint>` and `GET /photo/<fingerprint>`
+//! - `GET …/thumb/<grid|preview>/<fingerprint>` and `GET …/photo/<fingerprint>`
 //!   serve the thumbnails and the photos and videos themselves;
-//! - `POST /api/upload` takes photos from phones, into `Phones/` (upload.rs);
+//! - `POST …/api/upload` takes photos from phones, into `Phones/` (upload.rs);
+//! - `GET /api/folders` lists the folders, for the home page (no password);
 //! - everything else is the interface (the app's `dist` folder).
 //!
 //! Set up with environment variables:
@@ -18,7 +20,7 @@
 //! | `PHOTOTEK_DATA`       | Index, thumbnails and face models          | `/data`    |
 //! | `PHOTOTEK_WEB`        | The interface's files                      | `/web`     |
 //! | `PHOTOTEK_PORT`       | The port to listen on                      | `8080`     |
-//! | `PHOTOTEK_PASSWORD`   | Asked by the browser when set              | none       |
+//! | `PHOTOTEK_PASSWORD`   | Asked by the interface when set            | none       |
 //! | `PHOTOTEK_SCAN_EVERY` | Minutes between checks for new photos: `0` only at start, `off` never | `30` |
 //! | `PHOTOTEK_FACES`      | `1` to find and group faces                | off        |
 //! | `PHOTOTEK_CONTENT`    | `1` to find what photos show, for search   | off        |
@@ -46,7 +48,8 @@ use axum::Router;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 
-use library::Library;
+use library::{Library, Shared};
+use serde_json::json;
 
 fn env_or(name: &str, default: &str) -> String {
     std::env::var(name)
@@ -57,7 +60,7 @@ fn env_or(name: &str, default: &str) -> String {
 
 #[tokio::main]
 async fn main() {
-    let mut library_dir = PathBuf::from(env_or("PHOTOTEK_LIBRARY", "/photos"));
+    let library_dir = PathBuf::from(env_or("PHOTOTEK_LIBRARY", "/photos"));
     let data_dir = PathBuf::from(env_or("PHOTOTEK_DATA", "/data"));
     let web_dir = PathBuf::from(env_or("PHOTOTEK_WEB", "/web"));
     let port: u16 = env_or("PHOTOTEK_PORT", "8080").parse().unwrap_or(8080);
@@ -68,7 +71,7 @@ async fn main() {
     };
     let mut faces = env_or("PHOTOTEK_FACES", "0") == "1";
     let mut content = env_or("PHOTOTEK_CONTENT", "0") == "1";
-    let mut password = std::env::var("PHOTOTEK_PASSWORD")
+    let password = std::env::var("PHOTOTEK_PASSWORD")
         .ok()
         .filter(|value| !value.is_empty());
 
@@ -77,74 +80,135 @@ async fn main() {
         .ok()
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
-    let setup = match setup {
-        None => None,
+    // The folders: from the settings chosen in the browser, or the one of
+    // PHOTOTEK_LIBRARY.
+    let mut admin_password = None;
+    let folders = match &setup {
+        None => vec![setup::Folder {
+            id: setup::unique_id(&setup::folder_name(&library_dir), &[]),
+            name: setup::folder_name(&library_dir),
+            path: library_dir.clone(),
+            password: password.clone(),
+            data: PathBuf::new(),
+        }],
         Some(root) => {
             let settings = setup::Settings::read(&data_dir);
-            let Some(chosen) = settings.library() else {
+            let folders = settings.present_folders();
+            if folders.is_empty() {
                 println!("Phototek: no photo folder yet, setup on http://{address}");
                 let setup = Arc::new(setup::Setup {
-                    root,
+                    root: root.clone(),
                     data_dir,
                     configured: false,
                 });
                 let index = web_dir.join("index.html");
                 let app = Router::new()
                     .route("/api/setup", get(setup::get).post(setup::post))
+                    .route(
+                        "/api/folders",
+                        get(|| async { axum::Json(json!({ "needed": true, "folders": [] })) }),
+                    )
                     .with_state(setup)
                     .fallback_service(
                         ServeDir::new(&web_dir).not_found_service(ServeFile::new(index)),
                     );
                 serve(address, app).await;
                 return;
-            };
-            library_dir = chosen.to_owned();
+            }
             faces = settings.faces;
             content = settings.content;
-            password = settings.password.clone().filter(|value| !value.is_empty());
-            Some(Arc::new(setup::Setup {
-                root,
-                data_dir: data_dir.clone(),
-                configured: true,
-            }))
+            admin_password = settings.password.clone().filter(|value| !value.is_empty());
+            folders
         }
     };
 
-    let library = match Library::open(library_dir, data_dir, faces, content) {
-        Ok(library) => Arc::new(library),
+    let shared = match Shared::new(data_dir.clone(), faces, content) {
+        Ok(shared) => Arc::new(shared),
         Err(e) => {
             eprintln!("phototek-server: {e}");
             std::process::exit(1);
         }
     };
-    library::start_scans(library.clone(), scan_every);
+    let mut libraries = Vec::new();
+    for folder in &folders {
+        let library_data = data_dir.join(&folder.data);
+        match Library::open(
+            folder.id.clone(),
+            folder.name.clone(),
+            folder.path.clone(),
+            library_data.clone(),
+            shared.clone(),
+        ) {
+            Ok(library) => {
+                let password = folder.password.clone().filter(|value| !value.is_empty());
+                let access = Arc::new(access::Access::new(password, &library_data));
+                libraries.push((Arc::new(library), access));
+            }
+            Err(e) => eprintln!("phototek-server: {}: {e}", folder.name),
+        }
+    }
+    if libraries.is_empty() {
+        eprintln!("phototek-server: no photo folder can be opened");
+        std::process::exit(1);
+    }
+    library::start_scans(
+        libraries.iter().map(|(l, _)| l.clone()).collect(),
+        scan_every,
+    );
 
-    let access = Arc::new(access::Access::new(password, library.data_dir()));
+    // The home page's list: names and whether a password is asked, nothing else.
+    let listed = Arc::new(json!({
+        "needed": false,
+        "folders": libraries.iter().map(|(library, access)| json!({
+            "id": library.id(),
+            "name": library.name(),
+            "locked": access.locked(),
+        })).collect::<Vec<_>>(),
+    }));
+
     let index = web_dir.join("index.html");
-    let app = Router::new()
-        .route("/api/events", get(events))
-        // Photos and videos from phones: no size limit on these.
-        .route(
-            "/api/upload",
-            post(upload::upload).layer(axum::extract::DefaultBodyLimit::disable()),
-        )
-        .route("/api/{command}", post(commands::handle))
-        .route("/thumb/{size}/{fingerprint}", get(media::thumb))
-        .route("/photo/{fingerprint}", get(media::photo))
-        .fallback_service(ServeDir::new(&web_dir).not_found_service(ServeFile::new(index)))
-        .with_state(library.clone())
-        .merge(
+    let (first, first_access) = libraries[0].clone();
+    let mut app = Router::new().route(
+        "/api/folders",
+        get(move || {
+            let listed = listed.clone();
+            async move { axum::Json((*listed).clone()) }
+        }),
+    );
+    for (library, access) in &libraries {
+        app = app.nest(
+            &format!("/l/{}", library.id()),
+            library_routes(library.clone(), access.clone()),
+        );
+    }
+    // The first folder at the server's own address too: the apps connected
+    // before there were several folders keep working.
+    app = app.merge(library_routes(first.clone(), first_access));
+    if let Some(root) = setup {
+        let setup = Arc::new(setup::Setup {
+            root,
+            data_dir: data_dir.clone(),
+            configured: true,
+        });
+        let admin = Arc::new(access::Access::new(admin_password, &data_dir.join("admin")));
+        app = app.merge(
             Router::new()
-                .route("/api/login", post(access::login))
-                .with_state(access.clone()),
-        )
-        .merge(match setup {
-            Some(setup) => Router::new()
                 .route("/api/setup", get(setup::get).post(setup::post))
-                .with_state(setup),
-            None => Router::new(),
-        })
-        .layer(middleware::from_fn_with_state(access, access::require))
+                .with_state(setup)
+                .layer(middleware::from_fn_with_state(
+                    admin.clone(),
+                    access::require,
+                ))
+                .merge(
+                    Router::new()
+                        .route("/api/setup/login", post(access::login))
+                        .with_state(admin),
+                ),
+        );
+    }
+    let app = app
+        // The interface itself needs no password: it asks for it.
+        .fallback_service(ServeDir::new(&web_dir).not_found_service(ServeFile::new(index)))
         // The apps (desktop, mobile) call from their own origin; outside the
         // password check, which preflight requests can't pass.
         .layer(
@@ -154,12 +218,40 @@ async fn main() {
                 .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::RANGE]),
         );
 
-    println!(
-        "Phototek: {} ({} photos), on http://{address}",
-        library.name(),
-        library.photo_count()
-    );
+    for (library, _) in &libraries {
+        println!(
+            "Phototek: {} ({} photos) on http://{address}/l/{}/",
+            library.name(),
+            library.photo_count(),
+            library.id()
+        );
+    }
+    println!("Phototek: {} on http://{address}", first.name());
     serve(address, app).await;
+}
+
+/// The routes of one library, behind its password (its login aside).
+fn library_routes(library: Arc<Library>, access: Arc<access::Access>) -> Router {
+    Router::new()
+        .route("/api/events", get(events))
+        // Photos and videos from phones: no size limit on these.
+        .route(
+            "/api/upload",
+            post(upload::upload).layer(axum::extract::DefaultBodyLimit::disable()),
+        )
+        .route("/api/{command}", post(commands::handle))
+        .route("/thumb/{size}/{fingerprint}", get(media::thumb))
+        .route("/photo/{fingerprint}", get(media::photo))
+        .with_state(library)
+        .layer(middleware::from_fn_with_state(
+            access.clone(),
+            access::require,
+        ))
+        .merge(
+            Router::new()
+                .route("/api/login", post(access::login))
+                .with_state(access),
+        )
 }
 
 async fn serve(address: SocketAddr, app: Router) {

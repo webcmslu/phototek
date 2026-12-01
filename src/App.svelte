@@ -12,6 +12,7 @@
   import LibraryView from "./lib/LibraryView.svelte";
   import DemoBanner from "./lib/DemoBanner.svelte";
   import ServerSetup from "./lib/ServerSetup.svelte";
+  import FolderPicker from "./lib/FolderPicker.svelte";
   import PlusSheet from "./lib/PlusSheet.svelte";
   import { plus, refreshPlus } from "./lib/plus.svelte";
   import AboutButton from "./lib/AboutButton.svelte";
@@ -23,6 +24,11 @@
   import {
     forgetServer,
     inBrowser,
+    listFolders,
+    rememberFolderToken,
+    server,
+    serverBase,
+    type ServerFolder,
     inPhoneApp,
     DEMO_SERVER,
     onDemoPage,
@@ -45,14 +51,56 @@
   let servers = $state<Server[]>(savedServers());
   let connecting = $state<{ address: string; password: string } | null>(null);
 
-  /** Opens a server's library; with a password, logs in first. */
+  /** A server's photo folders, to choose one: after connecting, or from "‹ Folders". */
+  let choosing = $state<{
+    base: string;
+    folders: ServerFolder[];
+    /** Typed when connecting. */
+    password: string;
+    current: string | null;
+    /** A folder whose password is asked straight away. */
+    ask?: ServerFolder;
+  } | null>(null);
+  /** The folders of the server whose library is open: more than one shows "‹ Folders". */
+  let serverFolders = $state<ServerFolder[]>([]);
+
+  /** The folders of a server, or none when it can't say (older server). */
+  async function foldersOf(base: string): Promise<ServerFolder[]> {
+    try {
+      return (await listFolders(base))?.folders ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Opens a server's library; with a password, logs in first. A server with several folders shows them first. */
   async function connect(address: string, password: string | null, known?: Server) {
     busy = true;
     error = null;
     const url = known?.url ?? serverUrl(address);
     try {
+      if (!known) {
+        const folders = await foldersOf(url);
+        if (folders.length > 1) {
+          choosing = { base: url, folders, password: password ?? "", current: null };
+          connecting = null;
+          return;
+        }
+      }
       const token = password === null ? (known?.token ?? null) : await logIn(url, password);
-      useServer({ url, token });
+      await openServer({ url, token });
+    } catch (e) {
+      failedToConnect(e, url, known);
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Opens the library of a server (or of one of its folders), logged in to. */
+  async function openServer(chosen: Server) {
+    const { url, token } = chosen;
+    useServer({ url, token });
+    try {
       const opened = await openLibrary("");
       saveServer({ url, token, name: opened.name });
       if (inPhoneApp && autoBackup() && plus.owned) {
@@ -62,9 +110,17 @@
       }
       servers = savedServers();
       connecting = null;
+      choosing = null;
       library = opened;
+      void foldersOf(serverBase(url)).then((folders) => (serverFolders = folders));
     } catch (e) {
       useServer(null);
+      throw e;
+    }
+  }
+
+  function failedToConnect(e: unknown, url: string, known?: Server) {
+    {
       const message = e instanceof Error ? e.message : errorText(e);
       error =
         message === "wrong password"
@@ -74,9 +130,48 @@
             : t("Can't reach the Phototek server at {address}: {message}", { address: url, message });
       // A saved server whose password changed: ask for it.
       if (known && /401|Unauthorized/i.test(message)) connecting = { address: url, password: "" };
+    }
+  }
+
+  /** A folder chosen in the list: opened (in a browser, at its own address). */
+  async function openFolder(chosen: Server, folder: ServerFolder) {
+    rememberFolderToken(chosen.url, chosen.token);
+    if (inBrowser) {
+      location.assign(`${chosen.url}/`);
+      return;
+    }
+    busy = true;
+    error = null;
+    try {
+      await openServer(chosen);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : errorText(e);
+      if (/401|Unauthorized/i.test(message) && choosing) {
+        // A remembered login the server forgot (password changed): ask.
+        rememberFolderToken(chosen.url, null);
+        choosing = { ...choosing, ask: folder };
+      } else {
+        failedToConnect(e, chosen.url);
+      }
     } finally {
       busy = false;
     }
+  }
+
+  /** "‹ Folders": back to the list of the server's folders. */
+  async function showFolders() {
+    const current = server();
+    if (!current) return;
+    const base = serverBase(current.url);
+    const id = /\/l\/([^/]+)$/.exec(current.url)?.[1];
+    if (inBrowser) {
+      location.assign("/");
+      return;
+    }
+    library = null;
+    useServer(null);
+    const folders = serverFolders.length ? serverFolders : await foldersOf(base);
+    choosing = { base, folders, password: "", current: id ? decodeURIComponent(id) : (folders[0]?.id ?? null) };
   }
 
   /** True while a folder is dragged over the welcome screen. */
@@ -132,21 +227,50 @@
     };
   });
 
-  /** A server installed by a NAS package first asks for its photo folder. */
+  /**
+   * In a browser: a server installed by a NAS package first asks for its
+   * photo folder. Then, with several folders, its home page lists them;
+   * each one is at its own address (`/l/<id>/`), and asks for its password.
+   */
   async function startInBrowser() {
+    let listing: Awaited<ReturnType<typeof listFolders>> = null;
     try {
-      const response = await fetch("/api/setup");
-      if (response.ok) {
-        const { needed } = (await response.json()) as { needed: boolean };
-        if (needed || new URLSearchParams(location.search).has("setup")) {
-          setup = { changing: !needed };
-          return;
-        }
-      }
+      listing = await listFolders("");
     } catch {
-      // A server without browser settings.
+      // Not answering: the error shows below.
     }
-    void open("");
+    if (listing?.needed) {
+      setup = { changing: false };
+      return;
+    }
+    if (new URLSearchParams(location.search).has("setup")) {
+      setup = { changing: true };
+      return;
+    }
+    const folders = listing?.folders ?? [];
+    serverFolders = folders;
+    const here = server()?.url ?? "";
+    if (here === "" && folders.length > 1) {
+      choosing = { base: "", folders, password: "", current: null };
+      return;
+    }
+    busy = true;
+    try {
+      library = await openLibrary("");
+    } catch (e) {
+      const message = e instanceof Error ? e.message : errorText(e);
+      if (/401|Unauthorized/i.test(message) && folders.length > 0) {
+        // Its password, then back here with the token.
+        rememberFolderToken(here, null);
+        const id = decodeURIComponent(/^\/l\/([^/]+)/.exec(here)?.[1] ?? folders[0].id);
+        const ask = folders.find((folder) => folder.id === id) ?? folders[0];
+        choosing = { base: "", folders, password: "", current: null, ask };
+      } else {
+        error = message;
+      }
+    } finally {
+      busy = false;
+    }
   }
 
   async function refreshRecents() {
@@ -189,6 +313,10 @@
   }
 
   function closeLibrary() {
+    if (serverFolders.length > 1) {
+      void showFolders();
+      return;
+    }
     library = null;
     // Back to this computer's own libraries.
     useServer(null);
@@ -210,7 +338,11 @@
   <ServerSetup changing={setup.changing} />
 {:else if library}
   {#key library.path}
-    <LibraryView {library} onclose={closeLibrary} />
+    <LibraryView
+      {library}
+      onclose={closeLibrary}
+      backLabel={serverFolders.length > 1 ? t("Folders") : inBrowser ? null : t("Libraries")}
+    />
   {/key}
   {#if onDemoPage}<DemoBanner />{/if}
 {:else}
@@ -218,12 +350,12 @@
   <div class="welcome">
     <h1>Phototek</h1>
     <p class="dim">
-      {inPhoneApp
+      {inPhoneApp || inBrowser
         ? t("Your photos, from the Phototek server on your NAS.")
         : t("Browse any folder of photos: a NAS, an external drive or a local disk.")}
     </p>
 
-    {#if !inPhoneApp}<div class="drop" class:dropping>
+    {#if !inPhoneApp && !inBrowser}<div class="drop" class:dropping>
       <button class="primary" onclick={pickAndOpen} disabled={busy}>
         {busy ? t("Opening…") : t("Open library folder…")}
       </button>
@@ -235,7 +367,19 @@
     {/if}
 
     <!-- A library served by a Phototek server, e.g. on the NAS. -->
-    {#if connecting}
+    {#if choosing}
+      <div class="choosing">
+        <FolderPicker
+          base={choosing.base}
+          folders={choosing.folders}
+          password={choosing.password}
+          current={choosing.current}
+          ask={choosing.ask ?? null}
+          onopen={(chosen, folder) => openFolder(chosen, folder)}
+          oncancel={inBrowser ? undefined : () => ((choosing = null), (servers = savedServers()))}
+        />
+      </div>
+    {:else if connecting}
       <form
         class="connect"
         onsubmit={(event) => {
@@ -267,7 +411,7 @@
           <button type="submit" class="primary" disabled={busy}>{busy ? t("Connecting…") : t("Connect")}</button>
         </div>
       </form>
-    {:else}
+    {:else if !inBrowser}
       <button class="link connect-link" onclick={() => (connecting = { address: "", password: "" })}>
         {t("Connect to a Phototek server…")}
       </button>
@@ -275,14 +419,14 @@
 
     <!-- Sample photos on our own server: to try the app without a NAS (and
          for App Review). -->
-    {#if !servers.some((entry) => entry.url === DEMO_SERVER)}
+    {#if !inBrowser && !choosing && !servers.some((entry) => entry.url === DEMO_SERVER)}
       <p class="demo">
         {t("No Phototek server yet?")}
         <button class="link" onclick={() => connect(DEMO_SERVER, "")} disabled={busy}>{t("Try the demo")}</button>
       </p>
     {/if}
 
-    {#if servers.length > 0}
+    {#if servers.length > 0 && !choosing && !inBrowser}
       <section>
         <h2>{t("Phototek servers")}</h2>
         <ul>
@@ -309,7 +453,7 @@
       </section>
     {/if}
 
-    {#if recents.length > 0}
+    {#if recents.length > 0 && !choosing}
       <section>
         <h2>{t("Recent libraries")}</h2>
         <ul>
@@ -354,6 +498,10 @@
     right: max(12px, env(safe-area-inset-right));
     display: flex;
     gap: 6px;
+  }
+
+  .choosing {
+    margin-top: 28px;
   }
 
   .welcome {

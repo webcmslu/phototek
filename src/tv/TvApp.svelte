@@ -9,7 +9,7 @@
   import { t } from "../lib/i18n";
   import { unlockAudio } from "../lib/memories";
   import MemoryPlayer from "../lib/MemoryPlayer.svelte";
-  import { savedServers, useServer, type Server } from "../lib/platform";
+  import { listFolders, savedServers, server, serverBase, useServer, type Server } from "../lib/platform";
   import { exitApp, focusFirst, focusOn, moveFocus, remoteKey, setUpRemote } from "./remote";
   import TvConnect from "./TvConnect.svelte";
   import TvGrid from "./TvGrid.svelte";
@@ -17,7 +17,7 @@
   import TvViewer from "./TvViewer.svelte";
 
   type Screen =
-    | { kind: "connect" }
+    | { kind: "connect"; base?: string }
     | { kind: "home" }
     | { kind: "grid"; title: string; listing: Listing }
     | { kind: "viewer"; title: string; photos: (index: number) => Promise<PhotoItem | null>; total: number; index: number }
@@ -33,11 +33,17 @@
 
   const top = $derived(screens.at(-1));
 
-  async function connected(server: Server) {
-    useServer(server);
+  /** The server has several folders: "Folders" switches between them. */
+  let hasFolders = $state(false);
+
+  async function connected(chosen: Server) {
+    useServer(chosen);
     const library = await openLibrary("");
     libraryPath = library.path;
     libraryName = library.name;
+    listFolders(serverBase(chosen.url))
+      .then((listing) => (hasFolders = (listing?.folders.length ?? 0) > 1))
+      .catch(() => (hasFolders = false));
     screens = [{ kind: "home" }];
     await tick();
     focusFirst();
@@ -69,9 +75,13 @@
     focusFirst();
   }
 
-  function disconnect() {
+  async function disconnect() {
+    const base = hasFolders ? serverBase(server()?.url ?? "") : undefined;
     useServer(null);
-    showConnect();
+    if (base === undefined) return showConnect();
+    screens = [{ kind: "connect", base }];
+    await tick();
+    focusFirst();
   }
 
   onMount(() => {
@@ -121,7 +131,7 @@
 {#each screens as screen, index (index)}
   <div class="screen" class:hidden={index < screens.length - 1} data-screen>
     {#if screen.kind === "connect"}
-      <TvConnect onconnected={connected} />
+      <TvConnect onconnected={connected} base={screen.base ?? null} />
     {:else if screen.kind === "home"}
       <TvHome
         {libraryPath}
@@ -132,6 +142,7 @@
           push({ kind: "memory", memory });
         }}
         onservers={disconnect}
+        {hasFolders}
       />
     {:else if screen.kind === "grid"}
       <TvGrid

@@ -41,10 +41,10 @@ The desktop apps (Mac, Windows, Linux) don't change and don't need it.
 | `PHOTOTEK_DATA` | Index, thumbnails, face models | `/data` |
 | `PHOTOTEK_WEB` | The interface's files | `/web` |
 | `PHOTOTEK_PORT` | The port | `8080` |
-| `PHOTOTEK_PASSWORD` | Asked by the browser (any user name) | none |
+| `PHOTOTEK_PASSWORD` | Asked by the interface (in a browser or an app) | none |
 | `PHOTOTEK_SCAN_EVERY` | Minutes between scans; `0` = at start only; `off` = only with "Check for new" | `30` |
 | `PHOTOTEK_FACES` | `1` = find and group faces (downloads the models, 39 MB, once) | off |
-| `PHOTOTEK_SETUP` | The folder where the NAS's volumes are mounted: the photo folder, password, faces and search are then chosen in the browser and kept in `<data>/settings.json` (used by the App Central package) | off |
+| `PHOTOTEK_SETUP` | The folder where the NAS's volumes are mounted: the photo folders, their passwords, faces and search are then chosen in the browser and kept in `<data>/settings.json` (used by the App Central package) | off |
 | `PHOTOTEK_CONTENT` | `1` = find what photos show, for search: "beach", "chien", "Geburtstag"… (downloads the model, 352 MB, once; see [search.md](search.md)) | off |
 
 ## Install on an ASUSTOR NAS
@@ -68,7 +68,8 @@ The desktop apps (Mac, Windows, Linux) don't change and don't need it.
 That's all. The first scan of a large library takes a while; after that,
 only new photos are read. **Updates:** install the newer `.apk` the same
 way; the settings, index and thumbnails stay. Settings → **Server
-settings…** changes the folder or the password later.
+settings…** changes the folder or the password later, and adds more
+folders (see "Several photo folders" below).
 
 What the package does (`nas/asustor/CONTROL/`, built by
 `tools/build-asustor.sh`, attached to each release): it runs the server
@@ -113,6 +114,32 @@ Don't open Phototek's port (8642) on the router. Use ASUSTOR's **EZ-Connect** or
 (e.g. Tailscale, which has an ASUSTOR app), so that only your devices can
 reach it.
 
+## Several photo folders
+
+With `PHOTOTEK_SETUP` (the App Central package), **Server settings…** can
+list several photo folders, e.g. yours, your parents' and your children's.
+Each one has a name, its own password (or none), its own index and its own
+address on the server: `http://<NAS>:8642/l/<id>/`, where the id comes
+from the name ("Parents" → `parents`) and never changes.
+
+- **The home page** (`http://<NAS>:8642/`) lists the folders by name, with
+  a lock on those with a password. `GET /api/folders` gives that list, with
+  no password (names only, no paths).
+- **The first folder** is also at the server's own address, as when there
+  was only one: apps connected before keep working.
+- **The settings** have their own password, the **admin password**. A
+  server set up before there were several folders keeps its password as
+  the admin password and on its folder; `settings.json` is converted the
+  first time it is read.
+- **Shared:** the thumbnails (named by content, so a photo in two folders
+  has one), the face and search models, and the scans (one folder at a
+  time). Each folder's index is in `<data>/libraries/<id>/`; the first
+  folder of an older server keeps its index at the top of `<data>`.
+- **In the apps**, after connecting, a server with several folders shows
+  them; **‹ Folders** switches. A folder's login is remembered, so going
+  back doesn't ask its password again.
+- **Phone backups** go into the folder the phone is connected to.
+
 ## From the desktop app
 
 On the welcome screen, **Connect to a Phototek server…** asks for the
@@ -124,8 +151,11 @@ This is also how several computers share one library: each one opens it
 through the server instead of indexing it again. The mobile apps will
 connect the same way.
 
-**How access works** (`server/src/access.rs`):
-- **Browsers** get the password prompt (HTTP Basic).
+**How access works** (`server/src/access.rs`), for each folder:
+- **The interface** (in a browser or an app) calls `POST /api/login` (or
+  `/l/<id>/api/login`) once and gets a token; in a browser it is kept in
+  `localStorage`. Scripts can still use HTTP Basic (any user name), but no
+  browser prompt is sent: the page asks for the password itself.
 - **Apps** call `POST /api/login` once and get a token. They send it as
   `Authorization: Bearer …`, or as `?t=…` on photo URLs, since an `<img>`
   can't send headers.

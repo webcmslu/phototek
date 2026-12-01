@@ -411,8 +411,7 @@ mod tests {
     fn commands_answer_like_the_app() {
         let photos = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
-        let library =
-            Library::open(photos.path().into(), data.path().into(), false, false).unwrap();
+        let library = Library::for_test(photos.path(), data.path());
 
         let stats = run(&library, "library_stats", json!({ "path": "" })).unwrap();
         assert_eq!(stats["photoCount"], 0);

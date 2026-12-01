@@ -86,8 +86,10 @@
   interface Props {
     library: LibraryInfo;
     onclose: () => void;
+    /** The button back to the libraries or the server's folders ("‹ Folders"); none when `null`. */
+    backLabel?: string | null;
   }
-  let { library, onclose }: Props = $props();
+  let { library, onclose, backLabel = null }: Props = $props();
 
   /** How often an open library is rescanned for changes made outside the app. */
   const RESCAN_INTERVAL_MS = 15 * 60 * 1000;
@@ -1733,7 +1735,7 @@
     >
       <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" /></svg>
     </button>
-    {#if !inBrowser}<button class="link" onclick={onclose}>‹ Libraries</button>{/if}
+    {#if backLabel}<button class="link" onclick={onclose}>‹ {backLabel}</button>{/if}
     <strong class="name" title={library.path}>{library.name}</strong>
     <div class="search">
       <input

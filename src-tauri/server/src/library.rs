@@ -1,5 +1,7 @@
-//! The one library the server serves: where its index and thumbnails are,
-//! and the background scans that keep them up to date.
+//! The libraries (photo folders) the server serves: where their indexes
+//! and thumbnails are, and the background scans that keep them up to date.
+//! What they have in common (the thumbnail cache, the face and search
+//! models, the scan thread) is in [`Shared`].
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,11 +15,13 @@ use phototek_core::org::OrgPaths;
 use phototek_core::thumbs::ThumbCache;
 use phototek_core::{clip, db, faces, indexer, org, people, similar, thumbs};
 
-pub struct Library {
-    root: PathBuf,
-    data_dir: PathBuf,
+/// What the libraries of the server share.
+pub struct Shared {
+    /// The data folder: thumbnails and models.
+    dir: PathBuf,
+    /// Thumbnails are named by content: a photo in two folders has one.
     thumbs: ThumbCache,
-    /// The server's id in the library's shared logs.
+    /// The server's id in the libraries' shared logs.
     device: String,
     /// Whether faces are searched (`PHOTOTEK_FACES=1`).
     faces: bool,
@@ -25,11 +29,84 @@ pub struct Library {
     /// Whether what photos show is found, for search (`PHOTOTEK_CONTENT=1`).
     content: bool,
     content_model: Mutex<Option<Arc<clip::ContentModel>>>,
-    scanning: AtomicBool,
-    /// Set to ask for a scan now; the scan thread waits on it between scans.
-    wanted: (Mutex<bool>, Condvar),
     /// Limits on-demand image decoding (thumbnails and converted originals).
     on_demand: Limiter,
+    /// Wakes the scan thread when a library asks for a scan.
+    wake: (Mutex<()>, Condvar),
+}
+
+impl Shared {
+    pub fn new(dir: PathBuf, faces: bool, content: bool) -> Result<Self, String> {
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("can't create {}: {e}", dir.display()))?;
+        let device = org::device_id(&dir).map_err(|e| e.to_string())?;
+        Ok(Self {
+            thumbs: ThumbCache::new(&dir),
+            dir,
+            device,
+            faces,
+            face_finder: Mutex::new(None),
+            content,
+            content_model: Mutex::new(None),
+            on_demand: Limiter::new(
+                std::thread::available_parallelism().map_or(2, |n| n.get().div_ceil(2)),
+            ),
+            wake: (Mutex::new(()), Condvar::new()),
+        })
+    }
+
+    /// The face models, loaded the first time (and downloaded if needed).
+    fn face_finder(&self) -> Option<Arc<faces::FaceFinder>> {
+        if !self.faces {
+            return None;
+        }
+        let mut slot = self.face_finder.lock().unwrap();
+        if slot.is_none() {
+            if !faces::models_present(&self.dir) {
+                println!("Downloading the face models…");
+                if let Err(e) = faces::download_models(&self.dir, &|_| {}) {
+                    eprintln!("Couldn't download the face models: {e}");
+                    return None;
+                }
+            }
+            *slot = faces::FaceFinder::load(&self.dir).ok().map(Arc::new);
+        }
+        slot.clone()
+    }
+
+    /// The search-by-content model, loaded the first time (and downloaded
+    /// if needed).
+    fn content_model(&self) -> Option<Arc<clip::ContentModel>> {
+        if !self.content {
+            return None;
+        }
+        let mut slot = self.content_model.lock().unwrap();
+        if slot.is_none() {
+            if !clip::model_present(&self.dir) {
+                println!("Downloading the search model…");
+                if let Err(e) = clip::download_model(&self.dir, &|_| {}) {
+                    eprintln!("Couldn't download the search model: {e}");
+                    return None;
+                }
+            }
+            *slot = clip::ContentModel::load(&self.dir).ok().map(Arc::new);
+        }
+        slot.clone()
+    }
+}
+
+pub struct Library {
+    /// In its address, `/l/<id>/`.
+    id: String,
+    name: String,
+    root: PathBuf,
+    /// Its own data: the index and the server's log while the folder is
+    /// read-only.
+    data_dir: PathBuf,
+    shared: Arc<Shared>,
+    scanning: AtomicBool,
+    /// Set to ask for a scan now.
+    wanted: AtomicBool,
     /// The events the interface hears (as the desktop app's Tauri events),
     /// sent to every open `/api/events` stream: `(event name, payload)`.
     events: broadcast::Sender<(String, Value)>,
@@ -37,10 +114,11 @@ pub struct Library {
 
 impl Library {
     pub fn open(
+        id: String,
+        name: String,
         root: PathBuf,
         data_dir: PathBuf,
-        faces: bool,
-        content: bool,
+        shared: Arc<Shared>,
     ) -> Result<Self, String> {
         if !root.is_dir() {
             return Err(format!(
@@ -50,29 +128,40 @@ impl Library {
         }
         std::fs::create_dir_all(&data_dir)
             .map_err(|e| format!("can't create {}: {e}", data_dir.display()))?;
-        let device = org::device_id(&data_dir).map_err(|e| e.to_string())?;
         // Creates the library's `.phototek` folder the first time, unless
         // the folder is read-only.
         org::read_or_create_meta(&root).map_err(|e| e.to_string())?;
         let library = Self {
-            thumbs: ThumbCache::new(&data_dir),
+            id,
+            name,
             root,
             data_dir,
-            device,
-            faces,
-            face_finder: Mutex::new(None),
-            content,
-            content_model: Mutex::new(None),
+            shared,
             scanning: AtomicBool::new(false),
-            wanted: (Mutex::new(false), Condvar::new()),
-            on_demand: Limiter::new(
-                std::thread::available_parallelism().map_or(2, |n| n.get().div_ceil(2)),
-            ),
+            wanted: AtomicBool::new(false),
             events: broadcast::channel(64).0,
         };
         // Makes the index if there is none yet.
         library.index()?;
         Ok(library)
+    }
+
+    /// A library alone on its server, without faces or search.
+    #[cfg(test)]
+    pub fn for_test(root: &Path, data_dir: &Path) -> Self {
+        let shared = Arc::new(Shared::new(data_dir.to_owned(), false, false).unwrap());
+        Self::open(
+            "photos".into(),
+            "Photos".into(),
+            root.to_owned(),
+            data_dir.to_owned(),
+            shared,
+        )
+        .unwrap()
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     pub fn root(&self) -> &Path {
@@ -84,14 +173,11 @@ impl Library {
     }
 
     pub fn thumbs(&self) -> &ThumbCache {
-        &self.thumbs
+        &self.shared.thumbs
     }
 
     pub fn name(&self) -> String {
-        self.root
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.root.to_string_lossy().into_owned())
+        self.name.clone()
     }
 
     pub fn index_path(&self) -> PathBuf {
@@ -115,17 +201,18 @@ impl Library {
     }
 
     pub fn faces_enabled(&self) -> bool {
-        self.faces && faces::models_present(&self.data_dir)
+        self.shared.faces && faces::models_present(&self.shared.dir)
     }
 
     pub fn content_enabled(&self) -> bool {
-        self.content && clip::model_present(&self.data_dir)
+        self.shared.content && clip::model_present(&self.shared.dir)
     }
 
     /// Asks for a scan as soon as the current one (if any) is over.
     pub fn request_scan(&self) {
-        let (wanted, wake) = &self.wanted;
-        *wanted.lock().unwrap() = true;
+        let (lock, wake) = &self.shared.wake;
+        let _guard = lock.lock().unwrap();
+        self.wanted.store(true, Ordering::SeqCst);
         wake.notify_one();
     }
 
@@ -139,21 +226,32 @@ impl Library {
     /// changes reach the desktop apps (false with a read-only mount: they
     /// then stay on the server).
     pub fn writable(&self) -> bool {
-        self.org_paths().shared_is_writable(&self.device)
+        self.org_paths().shared_is_writable(&self.shared.device)
     }
 
     /// Records changes (favourites, albums, names…) as this device, like the
     /// desktop apps do. The photo files themselves are never touched.
     pub fn record(&self, conn: &mut rusqlite::Connection, ops: Vec<org::Op>) -> Result<(), String> {
-        org::record(conn, &self.org_paths(), &self.device, self.writable(), ops)
-            .map_err(|e| e.to_string())
+        org::record(
+            conn,
+            &self.org_paths(),
+            &self.shared.device,
+            self.writable(),
+            ops,
+        )
+        .map_err(|e| e.to_string())
     }
 
     /// Reads the changes the other devices made since the last time.
     pub fn sync(&self, conn: &mut rusqlite::Connection) -> Result<bool, String> {
-        org::sync(conn, &self.org_paths(), &self.device, self.writable())
-            .map(|read| read > 0)
-            .map_err(|e| e.to_string())
+        org::sync(
+            conn,
+            &self.org_paths(),
+            &self.shared.device,
+            self.writable(),
+        )
+        .map(|read| read > 0)
+        .map_err(|e| e.to_string())
     }
 
     /// Listens to the events, for one `/api/events` stream.
@@ -171,46 +269,7 @@ impl Library {
 
     /// Lets at most a few decodings run at a time.
     pub fn decoding(&self) -> Permit<'_> {
-        self.on_demand.acquire()
-    }
-
-    /// The face models, loaded the first time (and downloaded if needed).
-    fn face_finder(&self) -> Option<Arc<faces::FaceFinder>> {
-        if !self.faces {
-            return None;
-        }
-        let mut slot = self.face_finder.lock().unwrap();
-        if slot.is_none() {
-            if !faces::models_present(&self.data_dir) {
-                println!("Downloading the face models…");
-                if let Err(e) = faces::download_models(&self.data_dir, &|_| {}) {
-                    eprintln!("Couldn't download the face models: {e}");
-                    return None;
-                }
-            }
-            *slot = faces::FaceFinder::load(&self.data_dir).ok().map(Arc::new);
-        }
-        slot.clone()
-    }
-
-    /// The search-by-content model, loaded the first time (and downloaded
-    /// if needed).
-    fn content_model(&self) -> Option<Arc<clip::ContentModel>> {
-        if !self.content {
-            return None;
-        }
-        let mut slot = self.content_model.lock().unwrap();
-        if slot.is_none() {
-            if !clip::model_present(&self.data_dir) {
-                println!("Downloading the search model…");
-                if let Err(e) = clip::download_model(&self.data_dir, &|_| {}) {
-                    eprintln!("Couldn't download the search model: {e}");
-                    return None;
-                }
-            }
-            *slot = clip::ContentModel::load(&self.data_dir).ok().map(Arc::new);
-        }
-        slot.clone()
+        self.shared.on_demand.acquire()
     }
 
     /// Merges the organization logs, indexes the folder, makes the missing
@@ -230,7 +289,7 @@ impl Library {
         let mut conn = db::open(&self.index_path())?;
         let writable = self.writable();
         self.index_event("online", json!({ "writable": writable }));
-        if org::sync(&mut conn, &self.org_paths(), &self.device, writable)? > 0 {
+        if org::sync(&mut conn, &self.org_paths(), &self.shared.device, writable)? > 0 {
             self.index_event("synced", json!({}));
         }
         let summary = indexer::scan_with(
@@ -241,28 +300,28 @@ impl Library {
             &progress,
         )?;
         self.index_event("indexed", json!({ "summary": summary }));
-        let made =
-            thumbs::generate_missing(&self.root, &mut conn, &self.thumbs, &cancel, &progress)?;
+        let cache = &self.shared.thumbs;
+        let made = thumbs::generate_missing(&self.root, &mut conn, cache, &cancel, &progress)?;
         if made.undecodable > 0 {
             db::pair_parts(&mut conn)?;
         }
-        similar::hash_pending(&mut conn, &self.thumbs, &cancel, &progress)?;
-        if let Some(finder) = self.face_finder() {
-            let searched =
-                people::find_faces(&mut conn, &self.thumbs, &finder, &cancel, &progress)?;
+        similar::hash_pending(&mut conn, cache, &cancel, &progress)?;
+        if let Some(finder) = self.shared.face_finder() {
+            let searched = people::find_faces(&mut conn, cache, &finder, &cancel, &progress)?;
             if people::group_faces(&mut conn)? > 0 || searched > 0 {
                 self.index_event("synced", json!({}));
             }
         }
-        if let Some(model) = self.content_model() {
-            clip::embed_pending(&mut conn, &self.thumbs, &model, &cancel, &progress)?;
+        if let Some(model) = self.shared.content_model() {
+            clip::embed_pending(&mut conn, cache, &model, &cancel, &progress)?;
         }
         self.index_event(
             "finished",
             json!({ "summary": summary, "thumbnails": made }),
         );
         println!(
-            "Scan done: {} photos ({} new, {} changed, {} removed).",
+            "Scan of {} done: {} photos ({} new, {} changed, {} removed).",
+            self.name,
             db::count(&conn).unwrap_or(0),
             summary.added,
             summary.updated,
@@ -272,33 +331,58 @@ impl Library {
     }
 }
 
-/// Scans at start, then every `minutes` (never if 0), and whenever asked.
-/// With `None`, only when asked.
-pub fn start_scans(library: Arc<Library>, minutes: Option<u64>) {
-    let mut first = minutes.is_some();
+/// Scans every library at start, then every `minutes` (never if 0), and
+/// each one whenever it asks. With `None`, only when asked. One scan at a
+/// time: a NAS has few cores.
+pub fn start_scans(libraries: Vec<Arc<Library>>, minutes: Option<u64>) {
+    let Some(first) = libraries.first() else {
+        return;
+    };
+    let shared = first.shared.clone();
+    if minutes.is_some() {
+        for library in &libraries {
+            library.wanted.store(true, Ordering::SeqCst);
+        }
+    }
     let minutes = minutes.unwrap_or(0);
-    std::thread::spawn(move || loop {
-        if !std::mem::take(&mut first) {
-            let (wanted, wake) = &library.wanted;
-            let mut asked = wanted.lock().unwrap();
-            if minutes == 0 {
-                while !*asked {
-                    asked = wake.wait(asked).unwrap();
+    std::thread::spawn(move || {
+        let mut last_round = Instant::now();
+        loop {
+            {
+                let (lock, wake) = &shared.wake;
+                let mut guard = lock.lock().unwrap();
+                loop {
+                    if libraries.iter().any(|l| l.wanted.load(Ordering::SeqCst)) {
+                        break;
+                    }
+                    if minutes == 0 {
+                        guard = wake.wait(guard).unwrap();
+                        continue;
+                    }
+                    let period = Duration::from_secs(minutes * 60);
+                    let left = period.saturating_sub(last_round.elapsed());
+                    if left.is_zero() {
+                        for library in &libraries {
+                            library.wanted.store(true, Ordering::SeqCst);
+                        }
+                        last_round = Instant::now();
+                        break;
+                    }
+                    guard = wake.wait_timeout(guard, left).unwrap().0;
                 }
-            } else {
-                let (now, _) = wake
-                    .wait_timeout_while(asked, Duration::from_secs(minutes * 60), |asked| !*asked)
-                    .unwrap();
-                asked = now;
             }
-            *asked = false;
+            for library in &libraries {
+                if !library.wanted.swap(false, Ordering::SeqCst) {
+                    continue;
+                }
+                library.scanning.store(true, Ordering::Relaxed);
+                if let Err(e) = library.scan() {
+                    eprintln!("Scan of {} failed: {e}", library.name);
+                    library.index_event("failed", json!({ "message": e.to_string() }));
+                }
+                library.scanning.store(false, Ordering::Relaxed);
+            }
         }
-        library.scanning.store(true, Ordering::Relaxed);
-        if let Err(e) = library.scan() {
-            eprintln!("Scan failed: {e}");
-            library.index_event("failed", json!({ "message": e.to_string() }));
-        }
-        library.scanning.store(false, Ordering::Relaxed);
     });
 }
 
