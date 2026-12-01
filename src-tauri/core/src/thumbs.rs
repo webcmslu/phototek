@@ -12,12 +12,13 @@
 //! shared by every library on this computer. EXIF orientation is baked in:
 //! cached thumbnails are always upright.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use fast_image_resize as fir;
 use image::codecs::jpeg::JpegEncoder;
@@ -217,6 +218,132 @@ impl ThumbCache {
             let _ = fs::remove_file(&tmp);
         }
         result
+    }
+}
+
+/// How much room the thumbnail cache takes.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheUse {
+    pub grid_bytes: u64,
+    pub preview_bytes: u64,
+    pub previews: u64,
+}
+
+/// A cached JPEG: whose it is, its size and when it was last written or looked at.
+struct CachedFile {
+    path: PathBuf,
+    fingerprint: String,
+    bytes: u64,
+    touched: SystemTime,
+}
+
+/// Previews looked at again within this time aren't touched again: one
+/// write a day per preview at most.
+const TOUCH_EVERY: Duration = Duration::from_secs(24 * 3600);
+
+impl ThumbCache {
+    fn files(&self, size: ThumbSize) -> Vec<CachedFile> {
+        let mut out = Vec::new();
+        let Ok(dirs) = fs::read_dir(self.root.join(size.dir_name())) else {
+            return out;
+        };
+        for dir in dirs.flatten() {
+            let Ok(entries) = fs::read_dir(dir.path()) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Some(fingerprint) = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .and_then(|name| name.strip_suffix(".jpg"))
+                    .filter(|name| is_fingerprint(name))
+                    .map(str::to_owned)
+                else {
+                    continue;
+                };
+                let Ok(meta) = entry.metadata() else {
+                    continue;
+                };
+                out.push(CachedFile {
+                    path,
+                    fingerprint,
+                    bytes: meta.len(),
+                    touched: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                });
+            }
+        }
+        out
+    }
+
+    /// The room the grid thumbnails and the previews take.
+    pub fn usage(&self) -> CacheUse {
+        let previews = self.files(ThumbSize::Preview);
+        CacheUse {
+            grid_bytes: self.files(ThumbSize::Grid).iter().map(|f| f.bytes).sum(),
+            preview_bytes: previews.iter().map(|f| f.bytes).sum(),
+            previews: previews.len() as u64,
+        }
+    }
+
+    /// The bytes both thumbnails of each photo take.
+    pub fn bytes_by_photo(&self) -> HashMap<String, u64> {
+        let mut out = HashMap::new();
+        for size in [ThumbSize::Grid, ThumbSize::Preview] {
+            for file in self.files(size) {
+                *out.entry(file.fingerprint).or_insert(0) += file.bytes;
+            }
+        }
+        out
+    }
+
+    /// Marks a preview as just looked at, so a trim keeps it longer.
+    pub fn touch_preview(&self, fingerprint: &str) {
+        let path = self.path(ThumbSize::Preview, fingerprint);
+        let stale = fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|touched| touched.elapsed().unwrap_or_default() > TOUCH_EVERY);
+        if stale {
+            if let Ok(file) = fs::File::options().write(true).open(&path) {
+                let _ = file.set_modified(SystemTime::now());
+            }
+        }
+    }
+
+    /// Deletes the previews looked at longest ago until they take at most
+    /// `limit` bytes. Previews made or looked at since `keep_since` stay: the
+    /// faces are found in them after they are made. A deleted preview is made
+    /// again from the original when it is needed. Returns the bytes freed.
+    pub fn trim_previews(&self, limit: u64, keep_since: SystemTime) -> u64 {
+        let mut previews = self.files(ThumbSize::Preview);
+        let mut total: u64 = previews.iter().map(|f| f.bytes).sum();
+        previews.sort_by_key(|f| f.touched);
+        let mut freed = 0;
+        for file in previews {
+            if total <= limit || file.touched >= keep_since {
+                break;
+            }
+            if fs::remove_file(&file.path).is_ok() {
+                total -= file.bytes;
+                freed += file.bytes;
+            }
+        }
+        freed
+    }
+
+    /// Deletes both thumbnails of a photo. Returns the bytes freed.
+    pub fn remove(&self, fingerprint: &str) -> u64 {
+        let mut freed = 0;
+        for size in [ThumbSize::Grid, ThumbSize::Preview] {
+            let path = self.path(size, fingerprint);
+            if let Ok(meta) = fs::metadata(&path) {
+                if fs::remove_file(&path).is_ok() {
+                    freed += meta.len();
+                }
+            }
+        }
+        freed
     }
 }
 
@@ -621,6 +748,48 @@ mod tests {
     use image::{Rgb, Rgba, RgbaImage};
 
     const FP: &str = "00aa000000000000000000000000000000000000000000000000000000000000";
+
+    /// Writes a fake thumbnail of `bytes` bytes, last touched `days_ago`.
+    fn fake(cache: &ThumbCache, size: ThumbSize, fp: &str, bytes: usize, days_ago: u64) {
+        let path = cache.path(size, fp);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, vec![0u8; bytes]).unwrap();
+        let when = SystemTime::now() - Duration::from_secs(days_ago * 24 * 3600);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    }
+
+    #[test]
+    fn trimming_deletes_the_oldest_previews_and_keeps_recent_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = cache(dir.path());
+        let fp = |n: u8| format!("{n:02x}{}", "0".repeat(62));
+        fake(&cache, ThumbSize::Preview, &fp(1), 100, 30); // oldest
+        fake(&cache, ThumbSize::Preview, &fp(2), 100, 20);
+        fake(&cache, ThumbSize::Preview, &fp(3), 100, 2); // recent: kept
+        fake(&cache, ThumbSize::Preview, &fp(4), 100, 1); // recent: kept
+        fake(&cache, ThumbSize::Grid, &fp(1), 10, 30);
+        assert_eq!(cache.usage().preview_bytes, 400);
+
+        let week_ago = SystemTime::now() - Duration::from_secs(7 * 24 * 3600);
+        // Room for 250 bytes: the two oldest go.
+        assert_eq!(cache.trim_previews(250, week_ago), 200);
+        assert!(!cache.path(ThumbSize::Preview, &fp(1)).exists());
+        assert!(!cache.path(ThumbSize::Preview, &fp(2)).exists());
+        // Grid thumbnails are never trimmed.
+        assert!(cache.path(ThumbSize::Grid, &fp(1)).exists());
+        // Even with no room at all, the recent ones stay.
+        assert_eq!(cache.trim_previews(0, week_ago), 0);
+        assert_eq!(cache.usage().previews, 2);
+
+        assert_eq!(cache.bytes_by_photo().get(&fp(1)), Some(&10));
+        assert_eq!(cache.remove(&fp(3)), 100);
+        assert_eq!(cache.usage().previews, 1);
+    }
 
     fn cache(dir: &Path) -> ThumbCache {
         ThumbCache::new(&dir.join("app-data"))

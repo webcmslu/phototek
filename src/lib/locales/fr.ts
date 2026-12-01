@@ -704,6 +704,18 @@ const fr: Record<string, string> = {
   "For example: “Metz with Marie, summer 2023, with a sentimental song”": "Par exemple : « Metz avec Marie, été 2023, avec une chanson sentimentale »",
   "More": "Plus",
   "Select photos": "Sélectionnez des photos",
+  "Storage": "Stockage",
+  "Thumbnails take {size} on this computer: {grid} for the grid and {previews} for the larger previews shown when a photo is opened.": "Les vignettes occupent {size} sur cet ordinateur : {grid} pour la grille et {previews} pour les aperçus plus grands montrés quand une photo est ouverte.",
+  "Room for previews": "Place pour les aperçus",
+  "No limit": "Sans limite",
+  "The previews not looked at for the longest time go first, and are made again from the original when needed. Those of the last week stay.": "Les aperçus regardés il y a le plus longtemps partent en premier, et sont refaits à partir de l'original au besoin. Ceux de la dernière semaine restent.",
+  "Unknown library": "Bibliothèque inconnue",
+  "Open now": "Ouverte",
+  "Free {size}?": "Libérer {size} ?",
+  "A library's thumbnails are made again the next time it is opened.": "Les vignettes d'une bibliothèque sont refaites la prochaine fois qu'elle est ouverte.",
+  "Freeing room…": "Libération de la place…",
+  "{size} freed.": "{size} libérés.",
+  "Measuring…": "Mesure en cours…",
 };
 
 export default fr;

@@ -13,9 +13,13 @@
     facesStatus,
     onContentDownload,
     onFacesDownload,
+    removeLibraryThumbs,
+    setPreviewLimit,
+    storageUse,
     type FacesStatus,
+    type StorageUse,
   } from "./api";
-  import { inBrowser, inPhoneApp, server } from "./platform";
+  import { inBrowser, inPhoneApp, noDesktop, server } from "./platform";
   import PhoneBackup from "./PhoneBackup.svelte";
   import { formatBytes } from "./format";
   import { chooseLanguage, errorText, languageChoice, LANGUAGES, t, type LanguageChoice } from "./i18n";
@@ -60,9 +64,70 @@
     };
   });
 
+  // --- Storage: the thumbnails on this computer --------------------------------
+
+  const GB = 1_000_000_000;
+  /** The room previews may take, as offered; `null` keeps them all. */
+  const PREVIEW_LIMITS = [null, 1 * GB, 2 * GB, 5 * GB, 10 * GB];
+  let storage = $state<StorageUse | null>(null);
+  /** Something is being deleted. */
+  let freeing = $state(false);
+  /** What was freed last, to say so. */
+  let freed = $state<number | null>(null);
+  /** The library whose "Remove" was clicked once, waiting for the second click. */
+  let confirming = $state<string | null>(null);
+
+  /** A library's name, with its parent folder when two have the same name ("Cristelle › Photos"). */
+  function libraryLabel(library: { path: string | null; name: string }) {
+    const twins = storage?.libraries.filter((other) => other.name === library.name).length ?? 0;
+    const parent = library.path?.split(/[\\/]/).filter(Boolean).slice(-2, -1)[0];
+    return twins > 1 && parent ? `${parent} › ${library.name}` : library.name;
+  }
+
+  async function loadStorage() {
+    if (noDesktop) return;
+    try {
+      storage = await storageUse();
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+
+  async function free(work: () => Promise<number>) {
+    error = null;
+    freeing = true;
+    freed = null;
+    try {
+      freed = await work();
+      storage = await storageUse();
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      freeing = false;
+      confirming = null;
+    }
+  }
+
+  function setLimit(value: string) {
+    const limit = value === "" ? null : Number(value);
+    if (storage) storage.previewLimit = limit;
+    void free(() => setPreviewLimit(limit));
+  }
+
+  function removeThumbs(path: string) {
+    if (confirming !== path) {
+      confirming = path;
+      return;
+    }
+    void free(() => removeLibraryThumbs(path));
+  }
+
   async function show() {
     open = true;
     error = null;
+    freed = null;
+    confirming = null;
+    void loadStorage();
     try {
       [faces, content] = await Promise.all([facesStatus(), contentStatus()]);
     } catch (e) {
@@ -253,6 +318,75 @@
         </p>
       </section>
 
+      {#if !noDesktop}
+        <section>
+          <h3>{t("Storage")}</h3>
+          {#if storage}
+            <p class="note first">
+              {t("Thumbnails take {size} on this computer: {grid} for the grid and {previews} for the larger previews shown when a photo is opened.", {
+                size: formatBytes(storage.gridBytes + storage.previewBytes),
+                grid: formatBytes(storage.gridBytes),
+                previews: formatBytes(storage.previewBytes),
+              })}
+            </p>
+            <label class="row">
+              <span>{t("Room for previews")}</span>
+              <select
+                value={storage.previewLimit === null ? "" : String(storage.previewLimit)}
+                disabled={freeing}
+                onchange={(event) => setLimit(event.currentTarget.value)}
+              >
+                {#each PREVIEW_LIMITS as limit (limit)}
+                  <option value={limit === null ? "" : String(limit)}>
+                    {limit === null ? t("No limit") : formatBytes(limit)}
+                  </option>
+                {/each}
+                {#if storage.previewLimit !== null && !PREVIEW_LIMITS.includes(storage.previewLimit)}
+                  <option value={String(storage.previewLimit)}>{formatBytes(storage.previewLimit)}</option>
+                {/if}
+              </select>
+            </label>
+            <p class="note">
+              {t("The previews not looked at for the longest time go first, and are made again from the original when needed. Those of the last week stay.")}
+            </p>
+            {#if storage.libraries.length > 0}
+              <ul class="libraries">
+                {#each storage.libraries as library (library.path ?? library.name)}
+                  <li>
+                    <span class="library" title={library.path ?? ""}>
+                      <strong>{libraryLabel(library) || t("Unknown library")}</strong>
+                      <span class="dim">{t("{n} photos", { n: library.photos.toLocaleString() })} · {formatBytes(library.bytes)}</span>
+                    </span>
+                    {#if library.open}
+                      <span class="dim">{t("Open now")}</span>
+                    {:else if library.path && library.ownBytes > 0}
+                      <button
+                        class="remove"
+                        class:confirm={confirming === library.path}
+                        disabled={freeing}
+                        onclick={() => removeThumbs(library.path!)}
+                      >
+                        {confirming === library.path
+                          ? t("Free {size}?", { size: formatBytes(library.ownBytes) })
+                          : t("Remove")}
+                      </button>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+              <p class="note">{t("A library's thumbnails are made again the next time it is opened.")}</p>
+            {/if}
+            {#if freeing}
+              <p class="note">{t("Freeing room…")}</p>
+            {:else if freed !== null}
+              <p class="note" role="status">{t("{size} freed.", { size: formatBytes(freed) })}</p>
+            {/if}
+          {:else}
+            <p class="note first">{t("Measuring…")}</p>
+          {/if}
+        </section>
+      {/if}
+
       {#if serverSettings}
         <section>
           <h3>{t("Server")}</h3>
@@ -439,6 +573,60 @@
     margin: 6px 0 0;
     font-size: 12px;
     color: var(--text-dim);
+  }
+
+  .note.first {
+    margin: 0 0 6px;
+  }
+
+  .libraries {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 6px;
+  }
+
+  .libraries li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+  }
+
+  .library {
+    min-width: 0;
+    display: grid;
+  }
+
+  .library strong {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dim {
+    color: var(--text-dim);
+    font-size: 12px;
+  }
+
+  .remove {
+    flex: none;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .remove.confirm {
+    border-color: var(--danger);
+    color: var(--danger);
   }
 
   .error {

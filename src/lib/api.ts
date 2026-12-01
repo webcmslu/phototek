@@ -8,7 +8,11 @@ import {
 } from "@tauri-apps/api/core";
 import type { Edit, Enhance } from "./edit";
 import type { LabelColor } from "./labels";
-import { listen as tauriListen, type EventCallback, type UnlistenFn } from "@tauri-apps/api/event";
+import {
+  listen as tauriListen,
+  type EventCallback,
+  type UnlistenFn,
+} from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { server } from "./platform";
 
@@ -16,10 +20,16 @@ import { server } from "./platform";
 // (in a browser it served, or chosen in the app), they are
 // `POST /api/<command>` with the same arguments and results (see
 // src-tauri/server/src/commands.rs).
-async function invoke<T>(command: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
+async function invoke<T>(
+  command: string,
+  args?: InvokeArgs,
+  options?: InvokeOptions,
+): Promise<T> {
   const remote = server();
   if (!remote) return tauriInvoke<T>(command, args, options);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
   if (remote.token) headers.Authorization = `Bearer ${remote.token}`;
   const response = await fetch(`${remote.url}/api/${command}`, {
     method: "POST",
@@ -42,19 +52,30 @@ function convertFileSrc(path: string, protocol: string): string {
  * Events: from the app (Tauri), or from the server's `/api/events` stream,
  * one connection shared by all the listeners and closed with the last one.
  */
-function listen<T>(event: string, handler: EventCallback<T>): Promise<UnlistenFn> {
+function listen<T>(
+  event: string,
+  handler: EventCallback<T>,
+): Promise<UnlistenFn> {
   const remote = server();
   if (!remote) return tauriListen<T>(event, handler);
   const key = `${remote.url}|${remote.token ?? ""}`;
   if (!events || events.key !== key) {
     events?.source.close();
     const query = remote.token ? `?t=${remote.token}` : "";
-    events = { key, source: new EventSource(`${remote.url}/api/events${query}`), listeners: 0 };
+    events = {
+      key,
+      source: new EventSource(`${remote.url}/api/events${query}`),
+      listeners: 0,
+    };
   }
   const shared = events;
   const onMessage = (message: MessageEvent<string>) => {
     try {
-      handler({ event, id: 0, payload: JSON.parse(message.data) as T } as Parameters<EventCallback<T>>[0]);
+      handler({
+        event,
+        id: 0,
+        payload: JSON.parse(message.data) as T,
+      } as Parameters<EventCallback<T>>[0]);
     } catch {
       // A malformed event is skipped.
     }
@@ -69,7 +90,8 @@ function listen<T>(event: string, handler: EventCallback<T>): Promise<UnlistenFn
     }
   });
 }
-let events: { key: string; source: EventSource; listeners: number } | null = null;
+let events: { key: string; source: EventSource; listeners: number } | null =
+  null;
 
 /** An opened library folder. Mirrors `LibraryInfo` in Rust. */
 export interface LibraryInfo {
@@ -103,7 +125,11 @@ export async function pickLibraryFolder(): Promise<string | null> {
 
 /** Lets the user choose the folder to export photos into. */
 export async function pickExportFolder(): Promise<string | null> {
-  const picked = await open({ directory: true, multiple: false, title: t("Export to") });
+  const picked = await open({
+    directory: true,
+    multiple: false,
+    title: t("Export to"),
+  });
   return typeof picked === "string" ? picked : null;
 }
 
@@ -168,7 +194,10 @@ export function importSources(): Promise<ImportSource[]> {
   return invoke("import_sources");
 }
 
-export function importPreview(path: string, source: string): Promise<ImportPreview> {
+export function importPreview(
+  path: string,
+  source: string,
+): Promise<ImportPreview> {
   return invoke("import_preview", { path, source });
 }
 
@@ -204,31 +233,52 @@ export interface FreeUpSummary {
   failed: [string, string][];
 }
 
-export function freeUpPlan(path: string, source: string, keepDays: number): Promise<FreeUpPlan> {
+export function freeUpPlan(
+  path: string,
+  source: string,
+  keepDays: number,
+): Promise<FreeUpPlan> {
   return invoke("free_up_plan", { path, source, keepDays });
 }
 
 /** Deletes from a phone, camera or memory card what is safely in the library. */
-export function freeUp(path: string, source: string, keepDays: number): Promise<FreeUpSummary> {
+export function freeUp(
+  path: string,
+  source: string,
+  keepDays: number,
+): Promise<FreeUpSummary> {
   return invoke("free_up", { path, source, keepDays });
 }
 
-export function onImportProgress(handler: (progress: ImportProgress) => void): Promise<UnlistenFn> {
-  return listen<ImportProgress>("import-progress", (event) => handler(event.payload));
+export function onImportProgress(
+  handler: (progress: ImportProgress) => void,
+): Promise<UnlistenFn> {
+  return listen<ImportProgress>("import-progress", (event) =>
+    handler(event.payload),
+  );
 }
 
 /** `[done, total]` while the files of a source are read before an import. */
-export function onImportSurvey(handler: (done: number, total: number) => void): Promise<UnlistenFn> {
-  return listen<[number, number]>("import-survey", (event) => handler(...event.payload));
+export function onImportSurvey(
+  handler: (done: number, total: number) => void,
+): Promise<UnlistenFn> {
+  return listen<[number, number]>("import-survey", (event) =>
+    handler(...event.payload),
+  );
 }
 
 export async function pickImportFolder(): Promise<string | null> {
-  const picked = await open({ directory: true, multiple: false, title: t("Import from") });
+  const picked = await open({
+    directory: true,
+    multiple: false,
+    title: t("Import from"),
+  });
   return typeof picked === "string" ? picked : null;
 }
 
 /** The original files, or JPEGs with the edits applied, optionally smaller. */
-export type ExportSize = { kind: "original" } | { kind: "jpeg"; longSide: number | null };
+export type ExportSize =
+  { kind: "original" } | { kind: "jpeg"; longSide: number | null };
 
 export interface ExportSummary {
   exported: number;
@@ -299,13 +349,21 @@ export function putBackDuplicates(path: string): Promise<MoveSummary> {
 }
 
 /** `[done, total]` while extra copies are moved. */
-export function onDuplicatesProgress(handler: (done: number, total: number) => void): Promise<UnlistenFn> {
-  return listen<[number, number]>("duplicates-progress", (event) => handler(...event.payload));
+export function onDuplicatesProgress(
+  handler: (done: number, total: number) => void,
+): Promise<UnlistenFn> {
+  return listen<[number, number]>("duplicates-progress", (event) =>
+    handler(...event.payload),
+  );
 }
 
 /** `[done, total]` while an export runs. */
-export function onExportProgress(handler: (done: number, total: number) => void): Promise<UnlistenFn> {
-  return listen<[number, number]>("export-progress", (event) => handler(...event.payload));
+export function onExportProgress(
+  handler: (done: number, total: number) => void,
+): Promise<UnlistenFn> {
+  return listen<[number, number]>("export-progress", (event) =>
+    handler(...event.payload),
+  );
 }
 
 /**
@@ -318,7 +376,9 @@ export async function pickPhotosLibrary(): Promise<string | null> {
     directory: !onMac,
     multiple: false,
     title: t("Choose an Apple Photos library"),
-    filters: onMac ? [{ name: t("Photos Library"), extensions: ["photoslibrary"] }] : undefined,
+    filters: onMac
+      ? [{ name: t("Photos Library"), extensions: ["photoslibrary"] }]
+      : undefined,
   });
   return typeof picked === "string" ? picked : null;
 }
@@ -337,12 +397,18 @@ export interface ImportSummary {
 }
 
 /** Says what importing an Apple Photos library would do. */
-export function appleImportPreview(path: string, photosLibrary: string): Promise<ImportSummary> {
+export function appleImportPreview(
+  path: string,
+  photosLibrary: string,
+): Promise<ImportSummary> {
   return invoke("apple_import_preview", { path, photosLibrary });
 }
 
 /** Imports favorites, hidden photos and albums from an Apple Photos library. */
-export function appleImport(path: string, photosLibrary: string): Promise<ImportSummary> {
+export function appleImport(
+  path: string,
+  photosLibrary: string,
+): Promise<ImportSummary> {
   return invoke("apple_import", { path, photosLibrary });
 }
 
@@ -362,7 +428,8 @@ export function removeRecentLibrary(path: string): Promise<RecentLibrary[]> {
 
 /** Mirrors `Progress` in src-tauri/core/src/indexer.rs. */
 export interface ScanProgress {
-  phase: "scanning" | "indexing" | "thumbnails" | "comparing" | "faces" | "content";
+  phase:
+    "scanning" | "indexing" | "thumbnails" | "comparing" | "faces" | "content";
   /** Image files found so far by the folder walk. */
   discovered: number;
   /** Items the current phase has to process, and how many are done. */
@@ -400,7 +467,12 @@ export interface ThumbSummary {
 export type IndexEvent =
   | { state: "running"; libraryPath: string; progress: ScanProgress }
   | { state: "indexed"; libraryPath: string; summary: ScanSummary }
-  | { state: "finished"; libraryPath: string; summary: ScanSummary; thumbnails: ThumbSummary }
+  | {
+      state: "finished";
+      libraryPath: string;
+      summary: ScanSummary;
+      thumbnails: ThumbSummary;
+    }
   | { state: "failed"; libraryPath: string; message: string }
   /** The folder is reachable (again). Sent at the start of every scan. */
   | { state: "online"; libraryPath: string; writable: boolean }
@@ -415,7 +487,9 @@ export interface LibraryStats {
 }
 
 /** Subscribes to scan events. Resolves to a function that unsubscribes. */
-export function onIndexEvent(handler: (event: IndexEvent) => void): Promise<UnlistenFn> {
+export function onIndexEvent(
+  handler: (event: IndexEvent) => void,
+): Promise<UnlistenFn> {
   return listen<IndexEvent>("index-event", (e) => handler(e.payload));
 }
 
@@ -556,7 +630,10 @@ export interface GearOptions {
   unread: number;
 }
 
-export function gearOptions(path: string, listing: Listing): Promise<GearOptions> {
+export function gearOptions(
+  path: string,
+  listing: Listing,
+): Promise<GearOptions> {
   return invoke("gear_options", { path, listing });
 }
 
@@ -591,7 +668,11 @@ export type Only =
 /** How the photo grid orders a listing. Mirrors `Order` in src-tauri/core/src/db.rs. */
 export type Order = "dateDesc" | "dateAsc" | "nameAsc" | "nameDesc";
 
-export function timeline(path: string, listing: Listing, order: Order = "dateDesc"): Promise<DayGroup[]> {
+export function timeline(
+  path: string,
+  listing: Listing,
+  order: Order = "dateDesc",
+): Promise<DayGroup[]> {
   return invoke("timeline", { path, listing, order });
 }
 
@@ -615,12 +696,19 @@ export interface DaySummary {
 }
 
 /** The months of a listing with a few cover photos each, newest first. */
-export function listMonths(path: string, listing: Listing): Promise<MonthSummary[]> {
+export function listMonths(
+  path: string,
+  listing: Listing,
+): Promise<MonthSummary[]> {
   return invoke("months", { path, listing });
 }
 
 /** Every photo's width / height × 1000, in grid order, for the river layout. */
-export function shapes(path: string, listing: Listing, order: Order): Promise<number[]> {
+export function shapes(
+  path: string,
+  listing: Listing,
+  order: Order,
+): Promise<number[]> {
   return invoke("shapes", { path, listing, order });
 }
 
@@ -657,11 +745,17 @@ export interface Shooting {
 }
 
 /** Read from the file when asked (not kept in the index). */
-export function photoShooting(path: string, relPath: string): Promise<Shooting | null> {
+export function photoShooting(
+  path: string,
+  relPath: string,
+): Promise<Shooting | null> {
   return invoke("photo_shooting", { path, relPath });
 }
 
-export function photoDetails(path: string, relPath: string): Promise<PhotoDetails | null> {
+export function photoDetails(
+  path: string,
+  relPath: string,
+): Promise<PhotoDetails | null> {
   return invoke("photo_details", { path, relPath });
 }
 
@@ -669,7 +763,10 @@ export function photoDetails(path: string, relPath: string): Promise<PhotoDetail
  * URL of a cached thumbnail, served by the app's `thumb://` protocol.
  * "grid" is about 256 px on the short side, "preview" about 1024 px on the long side.
  */
-export function thumbUrl(fingerprint: string, size: "grid" | "preview" = "grid"): string {
+export function thumbUrl(
+  fingerprint: string,
+  size: "grid" | "preview" = "grid",
+): string {
   return convertFileSrc(`${size}/${fingerprint}`, "thumb");
 }
 
@@ -734,6 +831,42 @@ export interface Person {
   coverHeight: number | null;
 }
 
+/** A library's thumbnails on this computer (Settings > Storage). */
+export interface LibraryStorage {
+  path: string | null;
+  name: string;
+  photos: number;
+  bytes: number;
+  /** What removing them frees: photos in another library too keep theirs. */
+  ownBytes: number;
+  /** The library open in the window. */
+  open: boolean;
+}
+
+export interface StorageUse {
+  gridBytes: number;
+  previewBytes: number;
+  previews: number;
+  /** How many bytes the previews may take; `null` keeps them all. */
+  previewLimit: number | null;
+  libraries: LibraryStorage[];
+}
+
+/** How much room the thumbnails take on this computer, in all and by library. */
+export function storageUse(): Promise<StorageUse> {
+  return invoke("storage_use");
+}
+
+/** Sets how much room the previews may take and trims them to it. Resolves to the bytes freed. */
+export function setPreviewLimit(limit: number | null): Promise<number> {
+  return invoke("set_preview_limit", { limit });
+}
+
+/** Deletes a closed library's thumbnails (made again when it is opened). Resolves to the bytes freed. */
+export function removeLibraryThumbs(path: string): Promise<number> {
+  return invoke("remove_library_thumbs", { path });
+}
+
 export function facesStatus(): Promise<FacesStatus> {
   return invoke("faces_status");
 }
@@ -749,7 +882,9 @@ export function enableFaces(): Promise<void> {
 }
 
 /** Calls `handler` with the bytes received so far while the models download. */
-export function onFacesDownload(handler: (received: number) => void): Promise<UnlistenFn> {
+export function onFacesDownload(
+  handler: (received: number) => void,
+): Promise<UnlistenFn> {
   return listen<number>("faces-download", (event) => handler(event.payload));
 }
 
@@ -769,7 +904,9 @@ export function enableContent(): Promise<void> {
 }
 
 /** Calls `handler` with the bytes received so far while the model downloads. */
-export function onContentDownload(handler: (received: number) => void): Promise<UnlistenFn> {
+export function onContentDownload(
+  handler: (received: number) => void,
+): Promise<UnlistenFn> {
   return listen<number>("content-download", (event) => handler(event.payload));
 }
 
@@ -778,17 +915,29 @@ export function listPeople(path: string): Promise<Person[]> {
 }
 
 /** Unnamed groups of faces that might be the person `name`, most alike first. */
-export function personSuggestions(path: string, clusters: number[], name: string): Promise<Person[]> {
+export function personSuggestions(
+  path: string,
+  clusters: number[],
+  name: string,
+): Promise<Person[]> {
   return invoke("person_suggestions", { path, clusters, name });
 }
 
 /** Says a suggested group is not the person `name`: it isn't suggested again. */
-export function rejectSuggestion(path: string, cluster: number, name: string): Promise<void> {
+export function rejectSuggestion(
+  path: string,
+  cluster: number,
+  name: string,
+): Promise<void> {
   return invoke("reject_suggestion", { path, cluster, name });
 }
 
 /** Hides a person from the People screen (on this computer), or shows them again. */
-export function setPersonHidden(path: string, clusters: number[], hidden: boolean): Promise<void> {
+export function setPersonHidden(
+  path: string,
+  clusters: number[],
+  hidden: boolean,
+): Promise<void> {
   return invoke("set_person_hidden", { path, clusters, hidden });
 }
 
@@ -800,7 +949,10 @@ export interface FaceBox {
 }
 
 /** The faces of a person's groups, one per photo, to show where they are. */
-export function personFaces(path: string, clusters: number[]): Promise<FaceBox[]> {
+export function personFaces(
+  path: string,
+  clusters: number[],
+): Promise<FaceBox[]> {
   return invoke("person_faces", { path, clusters });
 }
 
@@ -822,12 +974,20 @@ export interface PersonCheck {
 }
 
 /** A person's faces not checked yet, least like them first. */
-export function checkPerson(path: string, clusters: number[], limit: number): Promise<PersonCheck> {
+export function checkPerson(
+  path: string,
+  clusters: number[],
+  limit: number,
+): Promise<PersonCheck> {
   return invoke("check_person", { path, clusters, limit });
 }
 
 /** Says the person's faces in these photos are them: a check doesn't show them again. */
-export function confirmPersonFaces(path: string, clusters: number[], photos: string[]): Promise<void> {
+export function confirmPersonFaces(
+  path: string,
+  clusters: number[],
+  photos: string[],
+): Promise<void> {
   return invoke("confirm_person_faces", { path, clusters, photos });
 }
 
@@ -856,11 +1016,20 @@ export function splitPerson(
 
 /** Names a person; an empty name removes it. The same name merges two people. */
 /** Makes the photo `fingerprint` the one the card of the person `name` shows. */
-export function makeKeyPhoto(path: string, clusters: number[], name: string, fingerprint: string): Promise<void> {
+export function makeKeyPhoto(
+  path: string,
+  clusters: number[],
+  name: string,
+  fingerprint: string,
+): Promise<void> {
   return invoke("make_key_photo", { path, clusters, name, photo: fingerprint });
 }
 
-export function namePerson(path: string, clusters: number[], name: string): Promise<void> {
+export function namePerson(
+  path: string,
+  clusters: number[],
+  name: string,
+): Promise<void> {
   return invoke("name_person", { path, clusters, name });
 }
 
@@ -873,7 +1042,9 @@ invoke<string | null>("media_base")
 
 /** URL a `<video>` element can play the video file from. */
 export function videoUrl(fingerprint: string): string {
-  return mediaBase && !server() ? `${mediaBase}/${fingerprint}` : photoUrl(fingerprint);
+  return mediaBase && !server()
+    ? `${mediaBase}/${fingerprint}`
+    : photoUrl(fingerprint);
 }
 
 // --- Organization: favorites, hidden photos, albums ---------------------------
@@ -898,7 +1069,13 @@ export type Op =
   /** A colour label; "" takes it away. */
   | { op: "label"; photo: string; color: LabelColor | "" }
   /** Home from the year `since` on (0: always), in hundred-thousandths of a degree; town "" takes it away. */
-  | { op: "home"; since: number; latitude: number; longitude: number; town: string };
+  | {
+      op: "home";
+      since: number;
+      latitude: number;
+      longitude: number;
+      town: string;
+    };
 
 /** A town found by its name. Mirrors `Town` in places.rs. */
 export interface Town {
@@ -1045,7 +1222,11 @@ export interface Described {
 }
 
 /** The memory a description asks for ("Metz with Marie, summer 2023"), see describe.rs. */
-export function describeMemory(path: string, text: string, today: number): Promise<Described> {
+export function describeMemory(
+  path: string,
+  text: string,
+  today: number,
+): Promise<Described> {
   return invoke("describe_memory", { path, text, today });
 }
 
@@ -1105,15 +1286,22 @@ export function collections(path: string, today: number): Promise<Collections> {
 /** Today's date as the photos' days count it: wall-clock days since 1970. */
 export function todayDay(): number {
   const now = new Date();
-  return Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000);
+  return Math.floor(
+    Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000,
+  );
 }
 
 /** The town most of a listing's photos were taken in ("Cattolica, Italy"), to name a pinned place. */
-export function listingPlace(path: string, listing: Listing): Promise<string | null> {
+export function listingPlace(
+  path: string,
+  listing: Listing,
+): Promise<string | null> {
   return invoke("listing_place", { path, listing });
 }
 
 /** Writes a memory's video to `path` (an .mp4 chosen in the save dialog). */
 export function saveVideo(path: string, bytes: Uint8Array): Promise<void> {
-  return invoke("save_video", bytes, { headers: { path: encodeURIComponent(path) } });
+  return invoke("save_video", bytes, {
+    headers: { path: encodeURIComponent(path) },
+  });
 }

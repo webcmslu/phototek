@@ -501,6 +501,22 @@ pub fn retry_failed_thumbs(conn: &Connection) -> rusqlite::Result<usize> {
     )
 }
 
+/// Makes the next thumbnail pass make again the thumbnails it made, after
+/// they were deleted to free room.
+pub fn forget_thumbs(conn: &Connection) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE photos SET thumb_state = 0 WHERE thumb_state = 1",
+        [],
+    )
+}
+
+/// Every photo's fingerprint.
+pub fn all_fingerprints(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut statement = conn.prepare("SELECT DISTINCT fingerprint FROM photos")?;
+    let rows = statement.query_map([], |row| row.get(0))?;
+    rows.collect()
+}
+
 /// Records a thumbnail made on demand (the grid asked for it before the
 /// background pass got there), so that pass doesn't open the file again.
 /// Only photos still waiting are touched.

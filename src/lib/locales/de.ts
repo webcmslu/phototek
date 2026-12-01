@@ -704,6 +704,18 @@ const de: Record<string, string> = {
   "For example: “Metz with Marie, summer 2023, with a sentimental song”": "Zum Beispiel: „Metz mit Marie, Sommer 2023, mit einem gefühlvollen Lied“",
   "More": "Mehr",
   "Select photos": "Fotos auswählen",
+  "Storage": "Speicher",
+  "Thumbnails take {size} on this computer: {grid} for the grid and {previews} for the larger previews shown when a photo is opened.": "Miniaturen belegen {size} auf diesem Computer: {grid} für das Raster und {previews} für die größeren Vorschauen, die beim Öffnen eines Fotos gezeigt werden.",
+  "Room for previews": "Platz für Vorschauen",
+  "No limit": "Keine Grenze",
+  "The previews not looked at for the longest time go first, and are made again from the original when needed. Those of the last week stay.": "Die am längsten nicht angesehenen Vorschauen werden zuerst gelöscht und bei Bedarf aus dem Original neu erstellt. Die der letzten Woche bleiben.",
+  "Unknown library": "Unbekannte Mediathek",
+  "Open now": "Geöffnet",
+  "Free {size}?": "{size} freigeben?",
+  "A library's thumbnails are made again the next time it is opened.": "Die Miniaturen einer Mediathek werden beim nächsten Öffnen neu erstellt.",
+  "Freeing room…": "Platz wird freigegeben…",
+  "{size} freed.": "{size} freigegeben.",
+  "Measuring…": "Wird gemessen…",
 };
 
 export default de;

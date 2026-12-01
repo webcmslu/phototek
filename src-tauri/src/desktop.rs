@@ -348,6 +348,7 @@ fn run_scan(
         similar::hash_pending(&mut conn, cache, cancel, &on_progress)?;
         find_people(app, library_path, &mut conn, cache, cancel, &on_progress)?;
         find_content(&state, &mut conn, cache, cancel, &on_progress)?;
+        state.trim_previews();
     }
     Ok((summary, thumbnails))
 }
@@ -449,6 +450,22 @@ fn thumb_response(app: &AppHandle, uri_path: &str) -> Response<Vec<u8>> {
         make_thumb_on_demand(&state, fingerprint)?;
         fs::read(&file).map_err(drop)
     });
+    if bytes.is_ok() && size == ThumbSize::Preview {
+        state.thumbs.touch_preview(fingerprint);
+    }
+    // A preview trimmed to free room, while the library is offline: the
+    // grid thumbnail is better than nothing. Not cached, so the preview
+    // shows once it can be made again.
+    if bytes.is_err() && size == ThumbSize::Preview {
+        if let Ok(grid) = fs::read(state.thumbs.path(ThumbSize::Grid, fingerprint)) {
+            return Response::builder()
+                .header(header::CONTENT_TYPE, "image/jpeg")
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(grid)
+                .expect("static response");
+        }
+    }
     match bytes {
         Ok(bytes) => Response::builder()
             .header(header::CONTENT_TYPE, "image/jpeg")
@@ -1021,6 +1038,207 @@ struct FacesStatus {
     downloaded: bool,
     /// Size of the download that switching it on needs.
     download_bytes: u64,
+}
+
+// --- Room taken on this computer ----------------------------------------------
+
+/// Previews made or looked at in this time are never trimmed: the faces are
+/// found in them after they are made.
+const KEEP_NEW_PREVIEWS: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
+
+/// What the user chose in Settings > Storage, kept in `storage.json`.
+#[derive(Debug, Default, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageSettings {
+    /// How many bytes the previews may take; `None` keeps them all.
+    preview_limit: Option<u64>,
+}
+
+impl AppState {
+    fn storage_settings(&self) -> StorageSettings {
+        fs::read(self.data_dir.join("storage.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// Trims the previews to the chosen limit. Returns the bytes freed.
+    fn trim_previews(&self) -> u64 {
+        let Some(limit) = self.storage_settings().preview_limit else {
+            return 0;
+        };
+        let keep_since = SystemTime::now()
+            .checked_sub(KEEP_NEW_PREVIEWS)
+            .unwrap_or(UNIX_EPOCH);
+        self.thumbs.trim_previews(limit, keep_since)
+    }
+
+    /// Every library with an index on this computer: its local folder and
+    /// the paths it was opened from.
+    fn known_libraries(&self) -> Vec<(PathBuf, Vec<String>)> {
+        let recents = self.recents.lock().unwrap().load();
+        let keys = self.keys.lock().unwrap().clone();
+        let Ok(dirs) = fs::read_dir(self.data_dir.join("libraries")) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for dir in dirs.flatten() {
+            let dir = dir.path();
+            if !dir.join("index.db").is_file() {
+                continue;
+            }
+            let key = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let mut paths: Vec<String> = keys
+                .iter()
+                .filter(|(_, id)| id.as_str() == key)
+                .map(|(path, _)| path.clone())
+                .collect();
+            for recent in &recents {
+                if !paths.contains(&recent.path) && self.library_dir(&recent.path) == dir {
+                    paths.push(recent.path.clone());
+                }
+            }
+            // The most recently opened path first.
+            paths.sort_by_key(|path| {
+                std::cmp::Reverse(
+                    recents
+                        .iter()
+                        .find(|r| &r.path == path)
+                        .map_or(0, |r| r.last_opened),
+                )
+            });
+            out.push((dir, paths));
+        }
+        out
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LibraryStorage {
+    /// The path it was last opened from (`None` if not known any more).
+    path: Option<String>,
+    name: String,
+    photos: u64,
+    /// The room its thumbnails take…
+    bytes: u64,
+    /// …and how much of it removing them frees (some photos may be in
+    /// another library too).
+    own_bytes: u64,
+    /// The library open in the window: its thumbnails can't be removed.
+    open: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageUse {
+    #[serde(flatten)]
+    cache: thumbs::CacheUse,
+    preview_limit: Option<u64>,
+    libraries: Vec<LibraryStorage>,
+}
+
+/// How much room the thumbnails take, in all and by library.
+#[tauri::command(async)]
+fn storage_use(state: State<'_, AppState>) -> StorageUse {
+    let sizes = state.thumbs.bytes_by_photo();
+    let open = state
+        .open_library
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|open| state.library_dir(&open.path));
+    let libraries: Vec<(PathBuf, Vec<String>, Vec<String>)> = state
+        .known_libraries()
+        .into_iter()
+        .filter_map(|(dir, paths)| {
+            let conn = db::open(&dir.join("index.db")).ok()?;
+            Some((dir, paths, db::all_fingerprints(&conn).ok()?))
+        })
+        .collect();
+    let mut users: HashMap<&str, u32> = HashMap::new();
+    for (_, _, fingerprints) in &libraries {
+        for fingerprint in fingerprints {
+            *users.entry(fingerprint.as_str()).or_insert(0) += 1;
+        }
+    }
+    let mut out: Vec<LibraryStorage> = libraries
+        .iter()
+        .map(|(dir, paths, fingerprints)| {
+            let size = |fp: &String| sizes.get(fp).copied().unwrap_or(0);
+            let path = paths.first().cloned();
+            LibraryStorage {
+                name: path
+                    .as_deref()
+                    .and_then(|p| Path::new(p).file_name())
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                path,
+                photos: fingerprints.len() as u64,
+                bytes: fingerprints.iter().map(size).sum(),
+                own_bytes: fingerprints
+                    .iter()
+                    .filter(|fp| users.get(fp.as_str()) == Some(&1))
+                    .map(size)
+                    .sum(),
+                open: open.as_ref() == Some(dir),
+            }
+        })
+        .filter(|library| library.bytes > 0)
+        .collect();
+    out.sort_by_key(|library| std::cmp::Reverse(library.bytes));
+    StorageUse {
+        cache: state.thumbs.usage(),
+        preview_limit: state.storage_settings().preview_limit,
+        libraries: out,
+    }
+}
+
+/// Sets how much room the previews may take, and trims them to it now.
+/// Returns the bytes freed.
+#[tauri::command(async)]
+fn set_preview_limit(limit: Option<u64>, state: State<'_, AppState>) -> Result<u64, String> {
+    let settings = StorageSettings {
+        preview_limit: limit,
+    };
+    let json = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
+    fs::write(state.data_dir.join("storage.json"), json).map_err(|e| e.to_string())?;
+    Ok(state.trim_previews())
+}
+
+/// Deletes the thumbnails of a library that isn't open, except those of
+/// photos that are in another library too. They are made again the next
+/// time it is opened. Returns the bytes freed.
+#[tauri::command(async)]
+fn remove_library_thumbs(path: String, state: State<'_, AppState>) -> Result<u64, String> {
+    let target = state.library_dir(&path);
+    let is_open = state
+        .open_library
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|open| state.library_dir(&open.path) == target);
+    if is_open {
+        return Err("This library is open.".into());
+    }
+    let mut mine = Vec::new();
+    let mut others = std::collections::HashSet::new();
+    for (dir, _) in state.known_libraries() {
+        let conn = db::open(&dir.join("index.db")).map_err(|e| e.to_string())?;
+        let fingerprints = db::all_fingerprints(&conn).map_err(|e| e.to_string())?;
+        if dir == target {
+            // Made again by the next thumbnail pass.
+            db::forget_thumbs(&conn).map_err(|e| e.to_string())?;
+            mine = fingerprints;
+        } else {
+            others.extend(fingerprints);
+        }
+    }
+    Ok(mine
+        .iter()
+        .filter(|fp| !others.contains(*fp) && thumbs::is_fingerprint(fp))
+        .map(|fp| state.thumbs.remove(fp))
+        .sum())
 }
 
 #[tauri::command(async)]
@@ -1691,6 +1909,9 @@ pub fn run() {
                 ),
                 data_dir,
             });
+            // Previews over the limit chosen in Settings > Storage go.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || handle.state::<AppState>().trim_previews());
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {
@@ -1764,6 +1985,9 @@ pub fn run() {
             apple_import_preview,
             apple_import,
             faces_status,
+            storage_use,
+            set_preview_limit,
+            remove_library_thumbs,
             enable_faces,
             disable_faces,
             check_person,
