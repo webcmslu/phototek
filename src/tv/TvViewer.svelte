@@ -106,7 +106,17 @@
     if (infoTimer) clearTimeout(infoTimer);
   });
 
-  const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short" });
+  // Spelled out: Chromium 68 (LG TVs of 2020) ignores dateStyle/timeStyle.
+  // UTC: photo dates are wall-clock times encoded as UTC (lib/api.ts).
+  const dateFormat = new Intl.DateTimeFormat(locale, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
 </script>
 
 <div class="viewer">

@@ -17,16 +17,36 @@ const monthFormat = new Intl.DateTimeFormat(locale, {
   year: "numeric",
   timeZone: "UTC",
 });
+// The parts spelled out rather than `dateStyle`/`timeStyle`, which LG TVs
+// of 2020 (Chromium 68) ignore.
 const dateTimeFormat = new Intl.DateTimeFormat(locale, {
-  dateStyle: "full",
-  timeStyle: "medium",
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
   timeZone: "UTC",
 });
 
 const shortDateFormat = new Intl.DateTimeFormat(locale, {
-  dateStyle: "medium",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
   timeZone: "UTC",
 });
+
+/** `format.formatRange`, which Chromium 68 (LG TVs of 2020) lacks. */
+export function formatRange(
+  format: Intl.DateTimeFormat,
+  from: number,
+  to: number,
+): string {
+  return typeof format.formatRange === "function"
+    ? format.formatRange(from, to)
+    : `${format.format(from)} – ${format.format(to)}`;
+}
 
 /** French and some other languages write month and day names in lower
  * case; a heading or a line still starts with a capital: "Octobre 2023". */
@@ -39,7 +59,7 @@ export const formatNumber = (value: number) => numberFormat.format(value);
 export function formatDayRange(first: number, last: number): string {
   return first === last
     ? shortDateFormat.format(first * DAY_MS)
-    : shortDateFormat.formatRange(first * DAY_MS, last * DAY_MS);
+    : formatRange(shortDateFormat, first * DAY_MS, last * DAY_MS);
 }
 
 /** "Sunday, 14 July" for a day number (days since 1970-01-01). */

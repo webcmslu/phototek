@@ -26,7 +26,12 @@ Samsung (Tizen) and Android TV.
   10009) and moving the focus with the arrows to the nearest item that way.
   Anything with `data-focus` can take the focus; `data-first` takes it first.
 - `vite.tv.config.ts` builds it into `dist-tv/` with relative paths, for
-  webOS 6 (2021 TVs, Chromium 79) and later.
+  webOS 5 (2020 TVs, Chromium 68) and later. webOS loads the app from
+  `file://`, where Chromium 68 refuses module scripts (a black screen), so
+  the build is `@vitejs/plugin-legacy`'s only: plain scripts, loaded by
+  SystemJS, with core-js polyfills. core-js doesn't cover `Intl`:
+  `formatRange` goes through `formatRange()` in `src/lib/format.ts`, and
+  date formats name their parts rather than `dateStyle`/`timeStyle`.
 - `tv/public/appinfo.json`: the webOS app description (id
   `lu.webcms.phototek`, icons, `disableBackHistoryAPI` so the app handles
   Back itself, an empty `requiredACG` as it calls no webOS services).
@@ -63,6 +68,11 @@ The arrows, Enter (OK) and Escape (Back) act as the remote.
 
 Developer Mode lasts 50 hours at a time; the app's settings page has the
 button that extends it.
+
+To debug on the TV: `ares-inspect --device "TV Salon" --app
+lu.webcms.phototek` prints a DevTools address to open in Chrome (console,
+errors, the page). It takes one client at a time: start it again for the
+next one.
 
 ## Samsung TVs (Tizen)
 
@@ -111,4 +121,9 @@ On 2026-11-28, against the demo server:
 - in the Android app on the emulator (as a TV, `VITE_PHOTOTEK_TV=1`): the
   switch to this interface, the D-pad, OK, and the Back button.
 
-Not yet on a real TV, nor on Tizen (it needs Tizen Studio).
+On 2026-12-02, on an LG OLED65CX (2020, webOS 5, Chromium 68), against the
+demo server, driven over `ares-inspect`: the home rows, a day's grid, the
+viewer with its date, OK and Back.
+
+Not yet: a memory with its music, the slideshow, videos and the real
+remote's keys on the LG; Tizen (it needs Tizen Studio).

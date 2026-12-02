@@ -1,7 +1,7 @@
 // How memories are worded, and the soft music they play to.
 
 import type { Memory } from "./api";
-import { formatDayRange } from "./format";
+import { formatDayRange, formatRange } from "./format";
 import { locale, t, tn } from "./i18n";
 
 const DAY_MS = 86_400_000;
@@ -25,7 +25,7 @@ function months(from: number, to: number): string {
   return capitalized(
     monthOf(from) === monthOf(to) && yearOf(from) === yearOf(to)
       ? monthYear.format(from * DAY_MS)
-      : monthYear.formatRange(from * DAY_MS, to * DAY_MS),
+      : formatRange(monthYear, from * DAY_MS, to * DAY_MS),
   );
 }
 
