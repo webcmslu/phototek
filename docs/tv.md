@@ -28,8 +28,10 @@ Samsung (Tizen) and Android TV.
 - `vite.tv.config.ts` builds it into `dist-tv/` with relative paths, for
   webOS 6 (2021 TVs, Chromium 79) and later.
 - `tv/public/appinfo.json`: the webOS app description (id
-  `lu.webcms.phototek`, version, icons, `disableBackHistoryAPI` so the app
-  handles Back itself).
+  `lu.webcms.phototek`, icons, `disableBackHistoryAPI` so the app handles
+  Back itself, an empty `requiredACG` as it calls no webOS services).
+  `tools/build-tv.sh` sets the version in it and in Tizen's `config.xml`
+  from `package.json`.
 
 ## Try it on a computer
 
@@ -43,12 +45,21 @@ The arrows, Enter (OK) and Escape (Back) act as the remote.
 
 1. On the TV, install **Developer Mode** from the LG Content Store and sign in
    with an LG developer account (free, at webostv.developer.lge.com). Switch
-   Developer Mode on and restart the TV; note the IP address and the
-   passphrase it shows.
-2. On the Mac, once: `npm install -g @webos-tools/cli`, then
-   `ares-setup-device` and add the TV with the name `tv` and its IP address,
-   and `ares-novacom --device tv --getkey` with the passphrase.
-3. `tools/build-tv.sh install` builds, packages and installs it.
+   **Dev Mode Status** on and let the TV restart. Then open Developer Mode
+   again: it shows the TV's IP address, and the passphrase (6 characters)
+   once **Key Server** is switched on.
+2. On the Mac, once:
+   - `npm install -g @webos-tools/cli` (the warnings about deprecated
+     packages and install scripts don't matter);
+   - `ares-setup-device` → **add**: a name (e.g. `TV Salon`), the TV's IP
+     address, port `9922`, user `prisoner`, set as default;
+   - with **Key Server on** in the TV's Developer Mode app:
+     `ares-novacom --device "TV Salon" --getkey` (quotes when the name has
+     a space), and the passphrase. "Failed to get ssh private key" means
+     the Key Server is off or the TV isn't reachable at that address.
+   - `ares-device --device "TV Salon"` checks the connection.
+3. `tools/build-tv.sh install` builds, packages, installs and starts it on
+   the default device (another one: `WEBOS_DEVICE="name"`).
 
 Developer Mode lasts 50 hours at a time; the app's settings page has the
 button that extends it.

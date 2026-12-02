@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the TV app (dist-tv/) and packages it:
 #   tools/build-tv.sh                 LG webOS: build/lu.webcms.phototek_<version>_all.ipk
-#   tools/build-tv.sh install         … and installs it on the LG TV set up as "tv"
+#   tools/build-tv.sh install         … and installs it on the default LG TV of
+#                                     ares-setup-device (or WEBOS_DEVICE="TV Salon")
 #   tools/build-tv.sh tizen           Samsung: build/tizen/ (and a .wgt with Tizen Studio)
 # Android TV is the Android app itself (tools/build-android.sh): on a TV it
 # shows this interface.
@@ -14,12 +15,18 @@ cd "$(dirname "$0")/.."
 
 npm run build:tv
 mkdir -p build
+# The TV packages carry the app's version (package.json), set at each release.
+version=$(node -p "require('./package.json').version")
+node -e '
+  const f = "dist-tv/appinfo.json", fs = require("fs");
+  const a = JSON.parse(fs.readFileSync(f)); a.version = process.argv[1];
+  fs.writeFileSync(f, JSON.stringify(a, null, 2) + "\n");' "$version"
 
 if [ "${1:-}" = "tizen" ]; then
   rm -rf build/tizen
   cp -R dist-tv build/tizen
   rm -f build/tizen/appinfo.json build/tizen/icon.png
-  cp tv/tizen/config.xml build/tizen/
+  sed "s/ version=\"[0-9.]*\" viewmodes/ version=\"$version\" viewmodes/" tv/tizen/config.xml > build/tizen/config.xml
   if command -v tizen >/dev/null; then
     tizen package -t wgt -s "${TIZEN_PROFILE:-phototek}" -- build/tizen
     echo "Packaged: $(ls -t build/tizen/*.wgt | head -1)"
@@ -37,6 +44,8 @@ ares-package dist-tv -o build
 ipk=$(ls -t build/lu.webcms.phototek_*.ipk | head -1)
 echo "Packaged: $ipk"
 if [ "${1:-}" = "install" ]; then
-  ares-install --device tv "$ipk"
-  ares-launch --device tv lu.webcms.phototek
+  device=()
+  [ -n "${WEBOS_DEVICE:-}" ] && device=(--device "$WEBOS_DEVICE")
+  ares-install ${device[@]+"${device[@]}"} "$ipk"
+  ares-launch ${device[@]+"${device[@]}"} lu.webcms.phototek
 fi
