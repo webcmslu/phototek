@@ -185,12 +185,16 @@
     color: var(--accent-text);
   }
 
+  /* Margins, not flex gap: LG TVs of 2020 (Chromium 68) have no gap in flexbox. */
   .others {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 20px;
-    margin-top: 48px;
+    margin: 38px -10px -10px;
+  }
+
+  .others > * {
+    margin: 10px;
   }
 
   .error {

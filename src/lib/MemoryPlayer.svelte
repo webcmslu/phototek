@@ -454,6 +454,7 @@
   }
   h1 {
     margin: 0;
+    font-size: 76px; /* for browsers without clamp(), such as LG TVs of 2020 */
     font-size: clamp(32px, 5.5vw, 76px);
     font-weight: 700;
     letter-spacing: -0.02em;
@@ -462,6 +463,7 @@
   }
   .title-text p {
     margin: 12px 0 0;
+    font-size: 18px;
     font-size: clamp(13px, 1.3vw, 18px);
     font-weight: 600;
     letter-spacing: 0.16em;
@@ -470,8 +472,11 @@
   }
   .end-buttons {
     display: flex;
-    gap: 12px;
     margin-top: 32px;
+  }
+  /* Margins, not flex gap: LG TVs of 2020 (Chromium 68) have no gap in flexbox. */
+  .end-buttons > * + * {
+    margin-left: 12px;
   }
   .end-buttons button {
     background: rgb(255 255 255 / 0.18);
@@ -598,8 +603,10 @@
     left: calc(20px + var(--safe-left));
     right: calc(20px + var(--safe-right));
     display: flex;
-    gap: 3px;
     transition: opacity 0.4s;
+  }
+  .progress > * + * {
+    margin-left: 3px;
   }
   .segment {
     flex: 1;
@@ -633,10 +640,12 @@
     bottom: 0;
     display: flex;
     align-items: center;
-    gap: 6px;
     padding: 40px calc(20px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(20px + var(--safe-left));
     background: linear-gradient(transparent, rgb(0 0 0 / 0.55));
     transition: opacity 0.4s;
+  }
+  .controls > * + * {
+    margin-left: 6px;
   }
   .idle .controls,
   .idle .progress {

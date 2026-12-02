@@ -120,6 +120,8 @@
 
 <style>
   .folders {
+    width: 420px; /* for browsers without min(), such as LG TVs of 2020 */
+    max-width: 100%;
     width: min(420px, 100%);
     margin: 0 auto;
     text-align: left;
@@ -144,7 +146,6 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
     padding: 14px 16px;
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -154,6 +155,10 @@
     font-size: 16px;
     text-align: left;
     cursor: pointer;
+  }
+  /* Margins, not flex gap: LG TVs of 2020 (Chromium 68) have no gap in flexbox. */
+  li button > * + * {
+    margin-left: 12px;
   }
 
   li button:hover,
@@ -204,7 +209,9 @@
   .buttons {
     display: flex;
     justify-content: flex-end;
-    gap: 12px;
+  }
+  .buttons > * + * {
+    margin-left: 12px;
   }
 
   .primary {

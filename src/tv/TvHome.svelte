@@ -251,10 +251,13 @@
 
   .row {
     display: flex;
-    gap: 28px;
     padding: 16px 96px 24px;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+  /* Margins, not flex gap: LG TVs of 2020 (Chromium 68) have no gap in flexbox. */
+  .row > * + * {
+    margin-left: 28px;
   }
 
   .row::-webkit-scrollbar {

@@ -32,6 +32,12 @@ Samsung (Tizen) and Android TV.
   SystemJS, with core-js polyfills. core-js doesn't cover `Intl`:
   `formatRange` goes through `formatRange()` in `src/lib/format.ts`, and
   date formats name their parts rather than `dateStyle`/`timeStyle`.
+  CSS isn't polyfilled either: no flex `gap` (margins instead), no
+  `:where()` (the build turns Svelte's `:where(.svelte-…)` scopes into
+  plain classes), no `aspect-ratio`, `min()`/`max()`/`clamp()` or `env()`
+  (a plain value first, or set in `tv.css`). Before using newer CSS in the
+  TV screens or in the components they share (MemoryPlayer, FolderPicker,
+  EditedImage), check caniuse for Chrome 68.
 - `tv/public/appinfo.json`: the webOS app description (id
   `lu.webcms.phototek`, icons, `disableBackHistoryAPI` so the app handles
   Back itself, an empty `requiredACG` as it calls no webOS services).

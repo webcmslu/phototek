@@ -103,8 +103,11 @@
   header {
     display: flex;
     align-items: baseline;
-    gap: 24px;
     margin-bottom: 32px;
+  }
+  /* Margins, not flex gap: LG TVs of 2020 (Chromium 68) have no gap in flexbox. */
+  header > * + * {
+    margin-left: 24px;
   }
 
   h1 {
@@ -119,6 +122,9 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(6, 1fr);
+    /* Square tiles: (1728px - 5 gaps) / 6. Chromium 68 (LG TVs of 2020) has
+       no aspect-ratio. */
+    grid-auto-rows: 271px;
     gap: 20px;
   }
 

@@ -12,6 +12,12 @@
   --danger: #ff6b5e;
   --focus: #ffffff;
   font-size: 24px;
+  /* No safe areas on a TV; and env() came after Chromium 68 (LG TVs of
+     2020), where it would leave every position built on these unset. */
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+  --safe-left: 0px;
+  --safe-right: 0px;
 }
 
 html,
