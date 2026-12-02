@@ -6,7 +6,7 @@
     "depends": ["docker-ce"],
     "developer": "WebCMS",
     "maintainer": "WebCMS",
-    "email": "",
+    "email": "phototek@webcms.lu",
     "website": "https://phototek.webcms.lu",
     "architecture": "x86-64",
     "firmware": "4.1.0"
