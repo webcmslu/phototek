@@ -13,7 +13,7 @@ use tokio::sync::broadcast;
 
 use phototek_core::org::OrgPaths;
 use phototek_core::thumbs::ThumbCache;
-use phototek_core::{clip, db, faces, indexer, org, people, similar, thumbs};
+use phototek_core::{clip, db, faces, indexer, org, people, quality, similar, thumbs};
 
 /// What the libraries of the server share.
 pub struct Shared {
@@ -273,7 +273,7 @@ impl Library {
     }
 
     /// Merges the organization logs, indexes the folder, makes the missing
-    /// thumbnails, then finds similar shots and (if switched on) faces and
+    /// thumbnails, then finds similar shots, measures sharpness and exposure, (if switched on) faces and
     /// what the photos show.
     fn scan(&self) -> Result<(), indexer::ScanError> {
         let cancel = AtomicBool::new(false);
@@ -306,6 +306,7 @@ impl Library {
             db::pair_parts(&mut conn)?;
         }
         similar::hash_pending(&mut conn, cache, &cancel, &progress)?;
+        quality::measure_pending(&mut conn, cache, &cancel, &progress)?;
         if let Some(finder) = self.shared.face_finder() {
             let searched = people::find_faces(&mut conn, cache, &finder, &cancel, &progress)?;
             if people::group_faces(&mut conn)? > 0 || searched > 0 {

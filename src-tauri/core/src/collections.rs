@@ -86,6 +86,18 @@ const THIS_DAY_PHOTOS: usize = 12;
 const NEAR_DUPLICATE_BITS: u32 = 8;
 /// Shots this close in time are compared for near-duplicates.
 const NEAR_DUPLICATE_MS: i64 = 120_000;
+/// Photos this close in time that CLIP sees this alike (see quality.rs) are
+/// the same moment: a memory shows one. Chosen on a real trip (Marbella, 981
+/// photos): from about 0.88 the pairs are the same scene again, and a
+/// sketch's similarity is only good to about ±0.02.
+const SAME_MOMENT_MS: i64 = 30 * 60_000;
+const SAME_MOMENT: f32 = 0.88;
+/// Two photos of a memory never look this alike, whenever they were taken:
+/// the same selfie by the pool on two days is one too many.
+const LOOKS_ALIKE: f32 = 0.90;
+/// What a point of aesthetic score (about 1 to 10, quality.rs) is worth,
+/// against the library's usual one: a photo of three people gets 3.
+const AESTHETIC_WEIGHT: f32 = 1.5;
 /// Featured photos offered at a time (the page shows the first few).
 const FEATURED: usize = 60;
 const RECENT_DAYS: usize = 12;
@@ -238,6 +250,11 @@ struct Shot {
     screenshot: bool,
     burst: Option<String>,
     visual: Option<u64>,
+    /// How sharp the photo is (quality.rs): only worth comparing between
+    /// shots of the same moment.
+    sharpness: Option<f32>,
+    /// A sketch of what it shows, when search by content is on.
+    sketch: Option<crate::quality::Sketch>,
     /// Indices into the names.
     people: Vec<u32>,
     score: f32,
@@ -512,6 +529,35 @@ impl Library {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as u64))
             })?
             .collect::<rusqlite::Result<_>>()?;
+        // Sharpness and exposure (every photo), how good it looks and a
+        // sketch of what it shows (with search by content).
+        let mut measures: HashMap<String, (f32, f32, f32, f32)> = conn
+            .prepare("SELECT fingerprint, sharpness, brightness, crushed, burnt FROM quality")?
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?),
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut looks: HashMap<String, (Option<f32>, Option<crate::quality::Sketch>)> = conn
+            .prepare("SELECT fingerprint, aesthetic, sketch FROM content.look")?
+            .query_map([], |row| {
+                let sketch: Option<Vec<u8>> = row.get(2)?;
+                Ok((
+                    row.get(0)?,
+                    (
+                        row.get(1)?,
+                        sketch.and_then(|bytes| crate::quality::sketch_from_bytes(&bytes)),
+                    ),
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let usual_aesthetic = {
+            let mut scores: Vec<f32> = looks.values().filter_map(|(a, _)| *a).collect();
+            scores.sort_by(f32::total_cmp);
+            scores.get(scores.len() / 2).copied().unwrap_or(0.0)
+        };
 
         // Who is in which photo, by name.
         let group_names = crate::people::group_names(conn)?;
@@ -631,6 +677,16 @@ impl Library {
             if longest > 0 && longest < 1000 {
                 score -= 1.5;
             }
+            let (aesthetic, sketch) = looks.remove(&fingerprint).unwrap_or_default();
+            if let Some(aesthetic) = aesthetic {
+                score += AESTHETIC_WEIGHT * (aesthetic - usual_aesthetic);
+            }
+            let measure = measures.remove(&fingerprint);
+            if let Some((_, brightness, crushed, burnt)) = measure {
+                if !(0.12..=0.88).contains(&brightness) || crushed > 0.4 || burnt > 0.3 {
+                    score -= 1.0;
+                }
+            }
             shots.push(Shot {
                 visual: visual.get(&fingerprint).copied(),
                 fingerprint,
@@ -645,6 +701,8 @@ impl Library {
                 clip,
                 screenshot,
                 burst,
+                sharpness: measure.map(|(sharpness, ..)| sharpness),
+                sketch,
                 people,
                 score,
             });
@@ -823,20 +881,19 @@ impl Library {
             }
             kept.push(i);
         }
-        // The same scene shot twice in a row: keep the better one.
+        // The same moment shot twice or more: keep the better one.
         let mut distinct: Vec<usize> = Vec::with_capacity(kept.len());
         for i in kept {
             let shot = &self.shots[i];
-            let twin = distinct.iter().rev().take(4).position(|&k| {
-                let other = &self.shots[k];
-                shot.time - other.time <= NEAR_DUPLICATE_MS
-                    && matches!((shot.visual, other.visual),
-                        (Some(a), Some(b)) if (a ^ b).count_ones() <= NEAR_DUPLICATE_BITS)
-            });
+            let twin = distinct
+                .iter()
+                .rev()
+                .take_while(|&&k| shot.time - self.shots[k].time <= SAME_MOMENT_MS)
+                .position(|&k| same_moment(shot, &self.shots[k]));
             match twin {
                 Some(back) => {
                     let at = distinct.len() - 1 - back;
-                    if shot.score > self.shots[distinct[at]].score {
+                    if better(shot, &self.shots[distinct[at]]) {
                         distinct[at] = i;
                     }
                 }
@@ -857,6 +914,12 @@ impl Library {
                 .iter()
                 .copied()
                 .filter(|&i| !self.shots[i].clip || clips < clips_allowed)
+                // Never twice the same picture, even days apart.
+                .filter(|&i| {
+                    !chosen
+                        .iter()
+                        .any(|&k| looks_alike(&self.shots[i], &self.shots[k], LOOKS_ALIKE))
+                })
                 .max_by(|&a, &b| {
                     self.shots[a]
                         .score
@@ -1472,6 +1535,32 @@ fn homes_from_photos(shots: &[Shot]) -> Homes {
 
 /// Today's memories (besides On This Day): a few of each kind, drawn at
 /// random with a seed that changes every day, larger memories more often.
+/// Two shots of the same moment: near-identical pixels moments apart, or
+/// the same scene to CLIP within minutes.
+fn same_moment(a: &Shot, b: &Shot) -> bool {
+    let apart = (a.time - b.time).abs();
+    (apart <= NEAR_DUPLICATE_MS
+        && matches!((a.visual, b.visual),
+            (Some(x), Some(y)) if (x ^ y).count_ones() <= NEAR_DUPLICATE_BITS))
+        || (apart <= SAME_MOMENT_MS && looks_alike(a, b, SAME_MOMENT))
+}
+
+fn looks_alike(a: &Shot, b: &Shot, at_least: f32) -> bool {
+    matches!((&a.sketch, &b.sketch),
+        (Some(x), Some(y)) if crate::quality::similarity(x, y) >= at_least)
+}
+
+/// Which of two shots of the same moment a memory shows: the better scored,
+/// or the sharper when they score about the same.
+fn better(a: &Shot, b: &Shot) -> bool {
+    if (a.score - b.score).abs() < 0.5 {
+        if let (Some(x), Some(y)) = (a.sharpness, b.sharpness) {
+            return x > y;
+        }
+    }
+    a.score > b.score
+}
+
 fn pick_today(memories: &[Memory], today: i64, taken: &[usize]) -> Vec<usize> {
     let quota = |kind: MemoryKind| match kind {
         MemoryKind::Trip | MemoryKind::Event => 3,
@@ -2061,6 +2150,8 @@ mod tests {
             screenshot: false,
             burst: None,
             visual: None,
+            sharpness: None,
+            sketch: None,
             people: Vec::new(),
             score: 0.0,
         };

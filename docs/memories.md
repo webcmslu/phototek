@@ -4,8 +4,10 @@ How Phototek builds the Collections page, and how it finds, chooses and
 plays memories.
 
 Everything is computed on the computer from the library's own data: dates,
-GPS positions, folder names, faces, favourites, ratings and edits. Nothing is
-sent anywhere, and no AI model is involved. The work takes about a second on
+GPS positions, folder names, faces, favourites, ratings, edits, and how sharp
+and well exposed each photo is. With search by content on, also how good each
+photo looks and what it shows (`src-tauri/core/src/quality.rs`). Nothing is
+sent anywhere. The work takes about a second on
 an 80,000-photo library. It happens each time Collections opens, and the
 result is kept in memory for the rest of the session. It never changes the
 library.
@@ -103,6 +105,23 @@ Each photo gets a score:
 | At least one face | +0.5 |
 | Selfie (front camera) | −0.5 |
 | Longest side under 1000 px | −1.5 |
+| Far too dark or bright (mean under 12 % or over 88 %, 40 % black or 30 % white pixels) | −1 |
+| How good it looks, with search by content | +1.5 per point above the library's median |
+
+**How good it looks** is LAION's aesthetic predictor (MIT) applied to the
+photo's CLIP point: a linear layer, about 1 to 10, most photos between 4 and
+6.5. On the Marbella trip (981 photos) the lowest were accidental shots, a
+blurred hand, an upside-down selfie; the highest the beach, the family
+portrait by the sea, the food. It is stored with a 512-bit sketch of the
+point in `content.look`, filled when search by content runs.
+
+**Sharpness** (edge strength in the sharpest twentieth of the preview) is
+*not* part of the score: it measures texture as much as focus, so palm
+leaves beat a portrait with a soft background. It only decides between shots
+of the same moment.
+
+Screenshots are recognised by their flag, or by having no camera model and a
+screenshot-like file name.
 
 Screenshots are recognised by their flag, or by having no camera model and a
 screenshot-like file name.
@@ -115,12 +134,25 @@ screenshot-like file name.
    and Live Photos play their moment once before holding still. Saved
    videos keep the photos only.
 2. Only the best shot of each burst is kept.
-3. Near-duplicates are dropped. These are shots taken less than 2 minutes
-   apart whose visual fingerprints differ by 8 bits or fewer (out of 64).
-   Each shot is compared with the last 4 kept.
+3. Shots of the same moment are merged, keeping the better scored (the
+   sharper, when they score within 0.5): shots less than 2 minutes apart
+   whose visual fingerprints differ by 8 bits or fewer (out of 64), or, with
+   search by content, less than 30 minutes apart that CLIP sees at least
+   0.88 alike. Each shot is compared with those kept in the 30 minutes
+   before it.
 4. The memory is cut into equal stretches of time, and the best photo of
    each stretch is taken, so the whole trip is told and not only its busiest
    day. A memory with `n` photos gets √n × 2.5 stretches, between 12 and 45.
+   A photo that CLIP sees at least 0.90 alike to one already chosen is
+   passed over, whatever its day: the same selfie by the pool twice is
+   once too many.
+
+The thresholds were chosen on the Marbella trip: the pairs at 0.91 and up
+were the same scene; from 0.88 they mostly were; under 0.88 they were
+different photos of similar things. There, the memory went from an aesthetic
+median of 5.87 with 5 weak photos and 3 near-repeats to 6.51 with none, and
+told the place (hotel, beach, old town, food) as well as the family. The
+benchmark is `trip_bench` in quality.rs.
 
 The **cover** is the photo with the best score, with a bonus for photos with
 people in them.

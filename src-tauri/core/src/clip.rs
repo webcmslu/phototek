@@ -548,6 +548,8 @@ pub fn embed_pending(
     on_progress: &(dyn Fn(Progress) + Sync),
 ) -> rusqlite::Result<usize> {
     retag_if_needed(conn)?;
+    // Points from before looks were kept get theirs.
+    crate::quality::look_pending(conn)?;
     let calibration = calibration(conn);
     let pending: Vec<String> = conn
         .prepare(
@@ -631,6 +633,7 @@ pub fn embed_pending(
     report(done);
     // The first time, or after many new photos: calibrated on all of them.
     retag_if_needed(conn)?;
+    crate::quality::look_pending(conn)?;
     Ok(done as usize)
 }
 

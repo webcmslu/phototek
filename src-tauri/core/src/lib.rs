@@ -23,6 +23,7 @@ pub mod org;
 pub mod original;
 pub mod people;
 pub mod places;
+pub mod quality;
 pub mod raw;
 pub mod search;
 pub mod similar;

@@ -4,7 +4,7 @@
 // The library code, shared with the NAS server (core/).
 use phototek_core::{
     clip, collections, db, duplicates, enhance, export, faces, geo, indexer, media_server,
-    metadata, org, original, people, similar, thumbs,
+    metadata, org, original, people, quality, similar, thumbs,
 };
 
 use crate::{apple, importer, recents, rename};
@@ -317,9 +317,10 @@ fn run_scan(
     let summary = match indexer::scan_with(root, &mut conn, mode, cancel, &on_progress) {
         Ok(summary) => summary,
         Err(e @ indexer::ScanError::RootUnreachable(_)) => {
-            // Similar shots and faces are found in the cached thumbnails: no
-            // need for the library to be reachable.
+            // Similar shots, sharpness and faces are found in the cached
+            // thumbnails: no need for the library to be reachable.
             similar::hash_pending(&mut conn, cache, cancel, &on_progress)?;
+            quality::measure_pending(&mut conn, cache, cancel, &on_progress)?;
             find_people(app, library_path, &mut conn, cache, cancel, &on_progress)?;
             find_content(&state, &mut conn, cache, cancel, &on_progress)?;
             return Err(e);
@@ -342,10 +343,12 @@ fn run_scan(
     }
 
     // Then what is worked out from the thumbnails: which photos look alike,
+    // how sharp and well exposed they are (before old previews are trimmed),
     // and last, only if the user switched them on, the faces and what the
     // photos show.
     if !thumbnails.cancelled {
         similar::hash_pending(&mut conn, cache, cancel, &on_progress)?;
+        quality::measure_pending(&mut conn, cache, cancel, &on_progress)?;
         find_people(app, library_path, &mut conn, cache, cancel, &on_progress)?;
         find_content(&state, &mut conn, cache, cancel, &on_progress)?;
         state.trim_previews();

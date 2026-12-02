@@ -11,7 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 
 use crate::org::{Event, Op};
 
-const SCHEMA_VERSION: i64 = 11;
+const SCHEMA_VERSION: i64 = 12;
 
 const SCHEMA: &str = "
 CREATE TABLE photos (
@@ -122,6 +122,16 @@ CREATE INDEX photos_fingerprint ON photos (fingerprint);
 CREATE TABLE visual (
     fingerprint TEXT PRIMARY KEY,
     hash        INTEGER NOT NULL
+) WITHOUT ROWID;
+-- How sharp and well exposed each photo is (see quality.rs), for choosing
+-- the best of a trip. Keyed by content, like the thumbnails it is read from.
+CREATE TABLE quality (
+    fingerprint TEXT PRIMARY KEY,
+    sharpness   REAL NOT NULL,
+    brightness  REAL NOT NULL,
+    crushed     REAL NOT NULL,
+    burnt       REAL NOT NULL,
+    side        INTEGER NOT NULL
 ) WITHOUT ROWID;
 ";
 
@@ -256,6 +266,13 @@ CREATE TABLE IF NOT EXISTS content.tag (
     PRIMARY KEY (concept, fingerprint)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS content.tag_fingerprint ON tag (fingerprint);
+-- How good each photo looks and a short sketch of its point, for choosing
+-- the best of a trip (see quality.rs): both NULL when the point is empty.
+CREATE TABLE IF NOT EXISTS content.look (
+    fingerprint TEXT PRIMARY KEY,
+    aesthetic   REAL,
+    sketch      BLOB
+) WITHOUT ROWID;
 -- 'vocabulary': the version of the list the tags were worked out with.
 CREATE TABLE IF NOT EXISTS content.meta (
     key   TEXT PRIMARY KEY,
@@ -354,6 +371,23 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         )?;
         version = 11;
     }
+    if version == 11 {
+        // Sharpness and exposure: measured for every photo at the next scan.
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE IF NOT EXISTS quality (
+                 fingerprint TEXT PRIMARY KEY,
+                 sharpness   REAL NOT NULL,
+                 brightness  REAL NOT NULL,
+                 crushed     REAL NOT NULL,
+                 burnt       REAL NOT NULL,
+                 side        INTEGER NOT NULL
+             ) WITHOUT ROWID;
+             PRAGMA user_version = 12;
+             COMMIT;",
+        )?;
+        version = 12;
+    }
     if version == SCHEMA_VERSION {
         return Ok(());
     }
@@ -365,6 +399,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
          DROP TABLE IF EXISTS org_state;
          DROP TABLE IF EXISTS log_offsets;
          DROP TABLE IF EXISTS visual;
+         DROP TABLE IF EXISTS quality;
          {SCHEMA}
          PRAGMA user_version = {SCHEMA_VERSION};
          COMMIT;"
