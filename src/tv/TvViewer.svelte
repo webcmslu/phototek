@@ -6,7 +6,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { fade } from "svelte/transition";
-  import { photoUrl, thumbUrl, type PhotoItem } from "../lib/api";
+  import { photoUrl, thumbUrl, turnedWrong, uprightPhotoUrl, type PhotoItem } from "../lib/api";
   import EditedImage from "../lib/EditedImage.svelte";
   import { NO_EDIT } from "../lib/edit";
   import { locale, t } from "../lib/i18n";
@@ -71,6 +71,7 @@
   // 20 MP photo takes the TV most of a second to decode: loading the
   // neighbours' too kept it busy, and moves waited behind them.
   const FULL_AFTER_MS = 700;
+
   let fullTimer: ReturnType<typeof setTimeout> | null = null;
 
   // The photo on screen stays until the next one's preview is ready: on a TV
@@ -92,10 +93,19 @@
     if (fullTimer) clearTimeout(fullTimer);
     if (!found.video) {
       fullTimer = setTimeout(() => {
-        const url = photoUrl(found.fingerprint);
-        void load(url).then(() => {
-          if (photo?.fingerprint === found.fingerprint) full = url;
-        });
+        const url = uprightPhotoUrl(found.fingerprint);
+        const image = new Image();
+        image.onload = () =>
+          image
+            .decode()
+            .catch(() => {})
+            .then(() => {
+              if (photo?.fingerprint !== found.fingerprint) return;
+              // Still on its side (a server from before `upright`): the
+              // upright preview stays.
+              if (!turnedWrong(found, image)) full = url;
+            });
+        image.src = url;
       }, FULL_AFTER_MS);
     }
     preload(wanted + 1);

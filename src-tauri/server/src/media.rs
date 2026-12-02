@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::body::Body;
-use axum::extract::{Path as UrlPath, State};
+use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use phototek_core::thumbs::ThumbSize;
 use phototek_core::{db, media_server, metadata, thumbs};
+use serde::Deserialize;
 
 use crate::library::Library;
 
@@ -106,9 +107,18 @@ fn make_thumb_now(library: &Library, fingerprint: &str) -> Result<(), ()> {
     Ok(())
 }
 
+#[derive(Deserialize)]
+pub struct PhotoArgs {
+    /// Present when the browser doesn't turn photos by their EXIF
+    /// orientation (Chromium before 81, as on LG TVs of 2020): photos stored
+    /// on their side come re-encoded upright.
+    upright: Option<String>,
+}
+
 pub async fn photo(
     State(library): State<Arc<Library>>,
     UrlPath(fingerprint): UrlPath<String>,
+    Query(args): Query<PhotoArgs>,
     headers: HeaderMap,
 ) -> Response {
     if !thumbs::is_fingerprint(&fingerprint) {
@@ -126,8 +136,10 @@ pub async fn photo(
             return video(&source, range.as_deref())
                 .unwrap_or_else(|_| StatusCode::NOT_FOUND.into_response());
         }
-        // Formats browsers can't show (HEIC, RAW…) are converted to JPEG.
-        let result = match thumbs::is_web_image(&source) {
+        // Formats browsers can't show (HEIC, RAW…) are converted to JPEG, and
+        // so are turned photos for browsers that can't turn them.
+        let turn = args.upright.is_some() && orientation.is_some_and(|o| o > 1);
+        let result = match thumbs::is_web_image(&source).filter(|_| !turn) {
             Some(mime) => fs::read(&source).map(|bytes| (mime, bytes)).map_err(drop),
             None => {
                 let _permit = library.decoding();

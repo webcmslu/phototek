@@ -14,7 +14,16 @@
   import { t, tn } from "./i18n";
   import { appWindow as getCurrentWindow } from "./platform";
   import { onMount } from "svelte";
-  import { photosPage, photoUrl, thumbUrl, todayDay, videoUrl, type Memory, type PhotoItem } from "./api";
+  import {
+    photosPage,
+    thumbUrl,
+    todayDay,
+    turnedWrong,
+    uprightPhotoUrl,
+    videoUrl,
+    type Memory,
+    type PhotoItem,
+  } from "./api";
   import { NO_EDIT } from "./edit";
   import EditedImage from "./EditedImage.svelte";
   import { memorySubtitle, memoryTitle, musicWanted, playMusic, setMusicWanted } from "./memories";
@@ -74,13 +83,13 @@
     const known = loaded.get(photo.fingerprint);
     if (known) return known;
     const promise = new Promise<string>((resolve) => {
-      const full = photoUrl(photo.fingerprint);
+      const full = uprightPhotoUrl(photo.fingerprint);
       const preview = thumbUrl(photo.fingerprint, "preview");
       const image = new Image();
       const fallback = setTimeout(() => resolve(preview), LOAD_LIMIT_MS);
       image.onload = () => {
         clearTimeout(fallback);
-        resolve(full);
+        resolve(turnedWrong(photo, image) ? preview : full);
       };
       image.onerror = () => {
         clearTimeout(fallback);

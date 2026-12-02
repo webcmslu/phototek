@@ -778,6 +778,34 @@ export function photoUrl(fingerprint: string): string {
   return convertFileSrc(fingerprint, "photo");
 }
 
+// Chromium before 81 (LG TVs of 2020) ignores the EXIF orientation: photos
+// stored on their side (most portrait photos from phones and cameras) would
+// lie down. The server turns them when asked (`upright`); previews are
+// always upright.
+const turnsPhotos =
+  typeof CSS === "undefined" || CSS.supports("image-orientation", "from-image");
+
+/** `photoUrl` for an `<img>`: upright even where the browser can't turn photos. */
+export function uprightPhotoUrl(fingerprint: string): string {
+  const url = photoUrl(fingerprint);
+  if (turnsPhotos || !server()) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}upright=1`;
+}
+
+/**
+ * Whether a loaded photo still lies on its side: landscape for an upright
+ * portrait photo, or the other way (a server from before `upright`).
+ */
+export function turnedWrong(
+  photo: { width: number | null; height: number | null },
+  image: HTMLImageElement,
+): boolean {
+  const { width, height } = photo;
+  const { naturalWidth, naturalHeight } = image;
+  if (!width || !height || width === height || naturalWidth === naturalHeight) return false;
+  return width > height !== naturalWidth > naturalHeight;
+}
+
 /** A group of photos taken close together. Mirrors `Cluster` in src-tauri/core/src/geo.rs. */
 export interface MapCluster {
   /** Where the marker goes: the average position of the photos. */
