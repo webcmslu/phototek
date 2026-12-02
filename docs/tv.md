@@ -146,5 +146,10 @@ home rows, a day's grid, the viewer (◀ ▶ through the photos, OK, Back), a
 memory with ◀ ▶. The remote sends the arrows and Enter as a keyboard does,
 and Back as `GoBack` / 461.
 
-Not yet: the slideshow (▶︎❙❙) and videos on the LG; Tizen (it needs Tizen
-Studio).
+The slideshow too: `appinfo.json` asks for LG's "still image" screen saver
+(`screenSaverProperties.preferredType: 3`, `useGalleryMode`), meant for
+gallery apps on OLED TVs from webOS 5: the screen saver waits 30 minutes
+instead of a few, and the picture is in Gallery mode. No app can switch it
+off (LG's guide, webostv.developer.lge.com/develop/guides/screensaver).
+
+Not yet: videos on the LG; Tizen (it needs Tizen Studio).

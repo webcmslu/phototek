@@ -10,5 +10,7 @@
   "bgColor": "#16213A",
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true,
-  "requiredACG": []
+  "requiredACG": [],
+  "screenSaverProperties": { "preferredType": 3 },
+  "useGalleryMode": true
 }
