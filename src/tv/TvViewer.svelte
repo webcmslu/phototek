@@ -18,7 +18,12 @@
   let { photos, total, start }: Props = $props();
 
   const SLIDE_MS = 5000;
+  /** Where the remote has moved to; `shownIndex` once its photo is ready. */
   let index = $state(0);
+  let shownIndex = $state(0);
+  /** A move waits for its photo: a spinner, so the wait reads as loading. */
+  let waiting = $state(false);
+  let waitTimer: ReturnType<typeof setTimeout> | null = null;
   let photo = $state<PhotoItem | null>(null);
   /** The full-size photo, once it has loaded. */
   let full = $state<string | null>(null);
@@ -35,21 +40,57 @@
     untrack(() => show(at));
   });
 
+  /** Resolves once `url` is loaded and decoded (or failed), or after `limit` ms. */
+  const ready = new Map<string, Promise<void>>();
+  function load(url: string, limit = Infinity): Promise<void> {
+    let promise = ready.get(url);
+    if (!promise) {
+      promise = new Promise<void>((resolve) => {
+        const image = new Image();
+        image.onload = () => image.decode().then(resolve, resolve);
+        image.onerror = () => resolve();
+        image.src = url;
+      });
+      ready.set(url, promise);
+    }
+    return limit === Infinity
+      ? promise
+      : Promise.race([promise, new Promise<void>((resolve) => setTimeout(resolve, limit))]);
+  }
+
+  /** Starts loading the photo at `at`: its preview, then its full size. */
+  function preload(at: number) {
+    if (at < 0 || at >= total) return;
+    void photos(at).then((item) => {
+      if (!item || item.video) return;
+      void load(thumbUrl(item.fingerprint, "preview")).then(() => load(photoUrl(item.fingerprint)));
+    });
+  }
+
+  // The photo on screen stays until the next one's preview is ready: on a TV
+  // (slow to load and decode), switching at once showed black first.
   async function show(at: number) {
     index = Math.max(0, Math.min(at, total - 1));
     const wanted = index;
+    if (!waitTimer && photo) waitTimer = setTimeout(() => (waiting = true), 250);
     const found = await photos(wanted);
     if (wanted !== index || !found) return;
+    if (!found.video) await load(thumbUrl(found.fingerprint, "preview"), 1500);
+    if (wanted !== index) return;
+    if (waitTimer) clearTimeout(waitTimer);
+    waitTimer = null;
+    waiting = false;
     photo = found;
+    shownIndex = wanted;
     full = null;
     if (!found.video) {
       const url = photoUrl(found.fingerprint);
-      const image = new Image();
-      image.onload = () => {
+      void load(url).then(() => {
         if (photo?.fingerprint === found.fingerprint) full = url;
-      };
-      image.src = url;
+      });
     }
+    preload(wanted + 1);
+    preload(wanted - 1);
     showInfoAWhile();
     if (playing) schedule();
   }
@@ -108,6 +149,7 @@
   $effect(() => () => {
     if (timer) clearTimeout(timer);
     if (infoTimer) clearTimeout(infoTimer);
+    if (waitTimer) clearTimeout(waitTimer);
   });
 
   // Spelled out: Chromium 68 (LG TVs of 2020) ignores dateStyle/timeStyle.
@@ -129,22 +171,26 @@
       <!-- svelte-ignore a11y_media_has_caption -->
       <video bind:this={video} src={photoUrl(photo.fingerprint)} autoplay></video>
     {:else}
-      {#key photo.fingerprint}
-        <EditedImage
-          src={full ?? thumbUrl(photo.fingerprint, "preview")}
-          edit={photo.edit ?? NO_EDIT}
-          width={photo.width}
-          height={photo.height}
-          fit="contain"
-        />
-      {/key}
+      <!-- One image for every photo: a new one stays hidden until it has
+           measured its box, a black frame on each move. The source changes
+           only once the photo is loaded (show), so none shows half drawn. -->
+      <EditedImage
+        src={full ?? thumbUrl(photo.fingerprint, "preview")}
+        edit={photo.edit ?? NO_EDIT}
+        width={photo.width}
+        height={photo.height}
+        fit="contain"
+      />
     {/if}
     <div class="info" class:shown={info}>
       <span>{dateFormat.format(new Date(photo.sortDate))}</span>
       <span class="position">
-        {#if playing}▶ {/if}{index + 1} / {total}
+        {#if playing}▶ {/if}{shownIndex + 1} / {total}
       </span>
     </div>
+    {#if waiting}
+      <div class="spinner" aria-hidden="true"></div>
+    {/if}
     {#if info}
       <p class="hint">{t("◀ ▶ to move · OK for details · ▶︎❙❙ for a slideshow")}</p>
     {/if}
@@ -152,6 +198,27 @@
 </div>
 
 <style>
+  .spinner {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 72px;
+    height: 72px;
+    margin: -36px 0 0 -36px;
+    border: 6px solid rgb(255 255 255 / 0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    /* A dark disc around it, so it shows on a bright sky too. */
+    box-shadow: 0 0 0 22px rgb(0 0 0 / 0.5);
+    animation: spin 0.9s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
   .viewer {
     position: relative;
     width: 100%;
