@@ -58,21 +58,26 @@
       : Promise.race([promise, new Promise<void>((resolve) => setTimeout(resolve, limit))]);
   }
 
-  /** Starts loading the photo at `at`: its preview, then its full size. */
+  /** Starts loading the preview of the photo at `at`. */
   function preload(at: number) {
     if (at < 0 || at >= total) return;
     void photos(at).then((item) => {
-      if (!item || item.video) return;
-      void load(thumbUrl(item.fingerprint, "preview")).then(() => load(photoUrl(item.fingerprint)));
+      if (item && !item.video) void load(thumbUrl(item.fingerprint, "preview"));
     });
   }
+
+  // Full-size photos come only once the remote rests on one. A camera's
+  // 20 MP photo takes the TV most of a second to decode: loading the
+  // neighbours' too kept it busy, and moves waited behind them.
+  const FULL_AFTER_MS = 700;
+  let fullTimer: ReturnType<typeof setTimeout> | null = null;
 
   // The photo on screen stays until the next one's preview is ready: on a TV
   // (slow to load and decode), switching at once showed black first.
   async function show(at: number) {
     index = Math.max(0, Math.min(at, total - 1));
     const wanted = index;
-    if (!waitTimer && photo) waitTimer = setTimeout(() => (waiting = true), 250);
+    if (!waitTimer && photo) waitTimer = setTimeout(() => (waiting = true), 400);
     const found = await photos(wanted);
     if (wanted !== index || !found) return;
     if (!found.video) await load(thumbUrl(found.fingerprint, "preview"), 1500);
@@ -83,11 +88,14 @@
     photo = found;
     shownIndex = wanted;
     full = null;
+    if (fullTimer) clearTimeout(fullTimer);
     if (!found.video) {
-      const url = photoUrl(found.fingerprint);
-      void load(url).then(() => {
-        if (photo?.fingerprint === found.fingerprint) full = url;
-      });
+      fullTimer = setTimeout(() => {
+        const url = photoUrl(found.fingerprint);
+        void load(url).then(() => {
+          if (photo?.fingerprint === found.fingerprint) full = url;
+        });
+      }, FULL_AFTER_MS);
     }
     preload(wanted + 1);
     preload(wanted - 1);
@@ -150,6 +158,7 @@
     if (timer) clearTimeout(timer);
     if (infoTimer) clearTimeout(infoTimer);
     if (waitTimer) clearTimeout(waitTimer);
+    if (fullTimer) clearTimeout(fullTimer);
   });
 
   // Spelled out: Chromium 68 (LG TVs of 2020) ignores dateStyle/timeStyle.
