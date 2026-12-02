@@ -122,8 +122,10 @@ On 2026-11-28, against the demo server:
   switch to this interface, the D-pad, OK, and the Back button.
 
 On 2026-12-02, on an LG OLED65CX (2020, webOS 5, Chromium 68), against the
-demo server, driven over `ares-inspect`: the home rows, a day's grid, the
-viewer with its date, OK and Back.
+demo server, driven over `ares-inspect` and then with the Magic Remote: the
+home rows, a day's grid, the viewer (◀ ▶ through the photos, OK, Back), a
+memory with ◀ ▶. The remote sends the arrows and Enter as a keyboard does,
+and Back as `GoBack` / 461.
 
-Not yet: a memory with its music, the slideshow, videos and the real
-remote's keys on the LG; Tizen (it needs Tizen Studio).
+Not yet: the slideshow (▶︎❙❙) and videos on the LG; Tizen (it needs Tizen
+Studio).

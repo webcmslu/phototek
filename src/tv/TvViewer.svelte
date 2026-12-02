@@ -4,6 +4,7 @@
   starts a slideshow. The preview shows at once, the full photo once loaded.
 -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { photoUrl, thumbUrl, type PhotoItem } from "../lib/api";
   import EditedImage from "../lib/EditedImage.svelte";
   import { NO_EDIT } from "../lib/edit";
@@ -27,8 +28,11 @@
   let timer: ReturnType<typeof setTimeout> | null = null;
   let infoTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // Only `start` counts: show() reads `index` and other state, which would
+  // otherwise re-run this on every move and bring back the first photo.
   $effect(() => {
-    show(start);
+    const at = start;
+    untrack(() => show(at));
   });
 
   async function show(at: number) {

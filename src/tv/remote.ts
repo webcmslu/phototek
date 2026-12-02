@@ -100,8 +100,33 @@ function focusables(): HTMLElement[] {
 export function focusOn(element: HTMLElement | null | undefined) {
   if (!element) return;
   element.focus({ preventScroll: true });
-  // At once: smooth scrolling stutters on TVs.
-  element.scrollIntoView({ block: "nearest", inline: "center" });
+  bringIntoView(element);
+}
+
+/** Room left around the focused item, for its ring and its 6% growth. */
+const MARGIN = 72;
+
+/**
+ * Scrolls each scrolling box around `element`: up or down only as far as
+ * needed, with MARGIN to spare, and sideways to the centre. By hand, as
+ * Chromium 68 (LG TVs of 2020) has no `scroll-padding` for scrollIntoView.
+ */
+function bringIntoView(element: HTMLElement) {
+  for (let box = element.parentElement; box && box !== document.body; box = box.parentElement) {
+    const style = getComputedStyle(box);
+    const item = element.getBoundingClientRect();
+    const area = box.getBoundingClientRect();
+    if (/auto|scroll/.test(style.overflowY) && box.scrollHeight > box.clientHeight) {
+      if (item.top < area.top + MARGIN) {
+        box.scrollTop -= area.top + MARGIN - item.top;
+      } else if (item.bottom > area.bottom - MARGIN) {
+        box.scrollTop += Math.min(item.bottom - area.bottom + MARGIN, item.top - area.top - MARGIN);
+      }
+    }
+    if (/auto|scroll/.test(style.overflowX) && box.scrollWidth > box.clientWidth) {
+      box.scrollLeft += item.left + item.width / 2 - (area.left + area.width / 2);
+    }
+  }
 }
 
 /**
