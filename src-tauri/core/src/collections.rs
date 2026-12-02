@@ -78,7 +78,8 @@ const PERSON_PHOTOS: usize = 40;
 const TOGETHER_PHOTOS: usize = 25;
 const SEASON_PHOTOS: usize = 120;
 const YEAR_PHOTOS: usize = 300;
-/// Days on either side of today's date that count for "On This Day".
+/// Days on either side of today's date that "On This Day" may reach, one
+/// at a time, when the date itself has too few photos.
 const THIS_DAY_REACH: i64 = 3;
 const THIS_DAY_PHOTOS: usize = 12;
 /// Visual fingerprints this close are the same shot taken twice.
@@ -1228,27 +1229,37 @@ impl Library {
             .collect()
     }
 
-    /// The photos taken around today's date in earlier years.
+    /// The photos taken on today's date in earlier years. Only when that
+    /// date has too few does it take in the days around it, one at a time.
     fn on_this_day(&self, today: i64) -> Option<Memory> {
         let date = date_of(today);
+        // Today's date in each earlier year; 29 February becomes the 28th.
+        let centers: Vec<(i32, i64)> = (date.year() - 100..date.year())
+            .rev()
+            .filter_map(|year| {
+                let then = NaiveDate::from_ymd_opt(year, date.month(), date.day())
+                    .or_else(|| NaiveDate::from_ymd_opt(year, date.month(), date.day() - 1))?;
+                Some((year, days_from_date(then)))
+            })
+            .collect();
         let mut shots = Vec::new();
         let mut years = Vec::new();
-        for year in (date.year() - 100..date.year()).rev() {
-            // 29 February becomes the 28th in other years.
-            let Some(then) = NaiveDate::from_ymd_opt(year, date.month(), date.day())
-                .or_else(|| NaiveDate::from_ymd_opt(year, date.month(), date.day() - 1))
-            else {
-                continue;
-            };
-            let center = days_from_date(then);
-            let found = self.dated_between(center - THIS_DAY_REACH, center + THIS_DAY_REACH);
-            let found: Vec<usize> = found
-                .into_iter()
-                .filter(|&i| self.shots[i].showable())
-                .collect();
-            if !found.is_empty() {
-                years.push(year);
-                shots.extend(found);
+        for reach in 0..=THIS_DAY_REACH {
+            shots.clear();
+            years.clear();
+            for &(year, center) in &centers {
+                let found: Vec<usize> = self
+                    .dated_between(center - reach, center + reach)
+                    .into_iter()
+                    .filter(|&i| self.shots[i].showable())
+                    .collect();
+                if !found.is_empty() {
+                    years.push(year);
+                    shots.extend(found);
+                }
+            }
+            if shots.len() >= THIS_DAY_PHOTOS {
+                break;
             }
         }
         if shots.len() < THIS_DAY_PHOTOS {
@@ -1876,7 +1887,13 @@ mod tests {
             return;
         };
         let conn = db::open(&std::path::Path::new(&dir).join("index.db")).unwrap();
-        let today = days_from_date(chrono::Local::now().date_naive());
+        let today = std::env::var("PHOTOTEK_TODAY")
+            .ok()
+            .and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
+            .map_or_else(
+                || days_from_date(chrono::Local::now().date_naive()),
+                days_from_date,
+            );
         println!("ideas: {:?}", memory_ideas(&conn).unwrap());
         for text in texts.split('|') {
             let started = std::time::Instant::now();
@@ -1908,7 +1925,13 @@ mod tests {
             return;
         };
         let conn = db::open(&std::path::Path::new(&dir).join("index.db")).unwrap();
-        let today = days_from_date(chrono::Local::now().date_naive());
+        let today = std::env::var("PHOTOTEK_TODAY")
+            .ok()
+            .and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
+            .map_or_else(
+                || days_from_date(chrono::Local::now().date_naive()),
+                days_from_date,
+            );
         let started = std::time::Instant::now();
         let found = collections(&conn, today).unwrap();
         println!("computed in {:?}; home {:?}", started.elapsed(), found.home);

@@ -84,8 +84,10 @@ becomes a memory of its own, named after its town.
   season is skipped when more than 70% of it is a single trip, since the
   trip already tells that story.
 - **Best of the year:** at least 300 photos.
-- **On This Day:** photos from earlier years taken within **3 days** of
-  today's date, at least 12 of them. It is always shown first.
+- **On This Day:** photos from earlier years taken on today's date, at
+  least 12 of them. Only when the date has fewer does it take in the days
+  around it, one at a time, up to **3 days** on each side. It is always
+  shown first.
 
 ## 3. Scoring photos
 
