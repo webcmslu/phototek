@@ -63,12 +63,22 @@
     favoritePeople: string[];
     /** Saves a memory as a video. */
     onexport: (memory: Memory) => void;
+    /** The whole page, or all the memories, or all the trips (the sidebar's Trips). */
+    page?: "home" | "memories" | "trips";
   }
-  let { libraryPath, revision, albums, pinned, onlisting, onsection, onperson, onplay, favoritePeople, onexport }: Props =
-    $props();
-
-  /** The whole page, or all the memories, or all the trips. */
-  let page = $state<"home" | "memories" | "trips">("home");
+  let {
+    libraryPath,
+    revision,
+    albums,
+    pinned,
+    onlisting,
+    onsection,
+    onperson,
+    onplay,
+    favoritePeople,
+    onexport,
+    page = $bindable("home"),
+  }: Props = $props();
   /** "Create a Memory Movie" is open. */
   let describing = $state(false);
   const today = todayDay();

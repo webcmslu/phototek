@@ -154,6 +154,11 @@ median of 5.87 with 5 weak photos and 3 near-repeats to 6.51 with none, and
 told the place (hotel, beach, old town, food) as well as the family. The
 benchmark is `trip_bench` in quality.rs.
 
+A trip whose long version has at least 15 more photos also carries one
+(`long`): the same choice with √n × 5 stretches, between 30 and 120, about
+ten minutes. The end of the memory offers it as "Longer version" (not on the
+TV, whose remote can't reach those buttons). On Marbella: 43 photos, or 86.
+
 The **cover** is the photo with the best score, with a bonus for photos with
 people in them.
 
@@ -174,6 +179,10 @@ people in them.
   - people: 2
   - together, season and year: 1 each
   - On This Day first, when there is one
+  - before it, **your last trip**: the newest trip that ended at most 14
+    days ago (`recent`), subtitled "Your last trip". Back from holiday, it
+    is the first memory on the Collections page and on the TV, one press
+    of OK away.
 - **Featured Photos:** the best photo of each day with a score of at least
   2.5. The top 480 are drawn down to 60 with the same daily key.
 - **Recent Days:** the last 12 days with photos.

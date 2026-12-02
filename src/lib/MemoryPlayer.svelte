@@ -164,6 +164,25 @@
     void go(-1);
   }
 
+  function loadPhotos(fingerprints: string[]) {
+    photosPage(libraryPath, { kind: "picked", fingerprints }, "dateAsc", 0, fingerprints.length)
+      .then((items) => {
+        photos = items;
+        if (photos[0]) void preload(photos[0]);
+      })
+      .catch(() => (photos = []));
+  }
+
+  /** A trip's long version is playing (about ten minutes). */
+  let playingLong = $state(false);
+  function playLong() {
+    if (!memory.long?.length) return;
+    playingLong = true;
+    photos = [];
+    loadPhotos(memory.long);
+    restart();
+  }
+
   /** Shows the controls, and hides them again after a moment of stillness. */
   function wake() {
     controlsVisible = true;
@@ -215,12 +234,7 @@
       .catch(() => {});
     if (musicOn) startMusic();
     wake();
-    photosPage(libraryPath, { kind: "picked", fingerprints: memory.photos }, "dateAsc", 0, memory.photos.length)
-      .then((items) => {
-        photos = items;
-        if (photos[0]) void preload(photos[0]);
-      })
-      .catch(() => (photos = []));
+    loadPhotos(memory.photos);
     void go(-1);
     return () => {
       generation++;
@@ -309,6 +323,9 @@
         <p>{subtitle}</p>
         <div class="end-buttons">
           <button onclick={restart}>↻ {t("Play Again")}</button>
+          {#if memory.long?.length && !playingLong}
+            <button onclick={playLong}>{t("Longer version")}</button>
+          {/if}
           <button onclick={onshowall}>
             {tn(memory.count, "See the photo", "See all {n} photos")}
           </button>

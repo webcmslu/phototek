@@ -101,6 +101,11 @@ const AESTHETIC_WEIGHT: f32 = 1.5;
 /// Featured photos offered at a time (the page shows the first few).
 const FEATURED: usize = 60;
 const RECENT_DAYS: usize = 12;
+/// A trip that ended this many days ago or less is "your last trip".
+pub const RECENT_TRIP_DAYS: i64 = 14;
+/// A trip's long version is offered when it has this many more photos.
+const LONGER_BY: usize = 15;
+
 /// Videos this long (in ms) play in memories, as short clips.
 const CLIP_MS: std::ops::RangeInclusive<i64> = 2_000..=60_000;
 /// At most one slide in this many is a clip.
@@ -210,6 +215,12 @@ pub struct Memory {
     /// The music style it asks for ("pads" or "light"); any when absent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music: Option<&'static str>,
+    /// For a trip with many photos: a longer choice, about ten minutes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub long: Vec<String>,
+    /// The latest trip, back less than [`RECENT_TRIP_DAYS`] ago: shown first.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub recent: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -794,6 +805,21 @@ impl Library {
             memories.insert(0, memory);
             today_list.push(0);
         }
+        // Before it, the trip just back from: what the family wants to see.
+        let recent = memories
+            .iter()
+            .enumerate()
+            .filter(|(_, memory)| {
+                memory.kind == MemoryKind::Trip
+                    && memory.to_day <= today
+                    && today - memory.to_day <= RECENT_TRIP_DAYS
+            })
+            .max_by_key(|(_, memory)| memory.to_day)
+            .map(|(i, _)| i);
+        if let Some(i) = recent {
+            memories[i].recent = true;
+            today_list.insert(0, i);
+        }
         today_list.extend(pick_today(&memories, today, &today_list));
 
         let trips_out = trips
@@ -834,8 +860,14 @@ impl Library {
         shots: &[usize],
         listing: Listing,
     ) -> Memory {
-        let photos = self.curate(shots);
+        let photos = self.curate(shots, Length::Short);
         let cover = self.cover(&photos);
+        let long = if kind == MemoryKind::Trip {
+            Some(self.curate(shots, Length::Long))
+                .filter(|long| long.len() >= photos.len() + LONGER_BY)
+        } else {
+            None
+        };
         let from_day = shots.first().map_or(0, |&i| self.shots[i].day);
         let to_day = shots.last().map_or(0, |&i| self.shots[i].day);
         Memory {
@@ -854,12 +886,19 @@ impl Library {
             count: shots.len() as u32,
             listing,
             music: None,
+            long: long
+                .unwrap_or_default()
+                .iter()
+                .map(|&i| self.shots[i].fingerprint.clone())
+                .collect(),
+            recent: false,
         }
     }
 
     /// The photos a memory plays: one per burst, no near-duplicates, then
-    /// the best of each stretch of time. A few dozen at most.
-    fn curate(&self, shots: &[usize]) -> Vec<usize> {
+    /// the best of each stretch of time. A few dozen at most, or for a long
+    /// version, up to 120 (ten minutes).
+    fn curate(&self, shots: &[usize], length: Length) -> Vec<usize> {
         let mut kept: Vec<usize> = Vec::new();
         let mut best_of_burst: HashMap<&str, usize> = HashMap::new();
         for &i in shots {
@@ -900,7 +939,11 @@ impl Library {
                 None => distinct.push(i),
             }
         }
-        let wanted = ((distinct.len() as f64).sqrt() * 2.5).clamp(12.0, 45.0) as usize;
+        let root = (distinct.len() as f64).sqrt();
+        let wanted = match length {
+            Length::Short => (root * 2.5).clamp(12.0, 45.0),
+            Length::Long => (root * 5.0).clamp(30.0, 120.0),
+        } as usize;
         let buckets = wanted.min(distinct.len());
         // The best of each of `buckets` equal stretches, with a clip now and
         // then (they play muted, under the music) but mostly photos.
@@ -1535,6 +1578,15 @@ fn homes_from_photos(shots: &[Shot]) -> Homes {
 
 /// Today's memories (besides On This Day): a few of each kind, drawn at
 /// random with a seed that changes every day, larger memories more often.
+/// How long a memory plays.
+#[derive(Clone, Copy)]
+enum Length {
+    /// A few minutes: a few dozen photos.
+    Short,
+    /// About ten minutes, for a big trip.
+    Long,
+}
+
 /// Two shots of the same moment: near-identical pixels moments apart, or
 /// the same scene to CLIP within minutes.
 fn same_moment(a: &Shot, b: &Shot) -> bool {
@@ -2038,7 +2090,7 @@ mod tests {
         for &i in &found.today {
             let memory = &found.memories[i];
             println!(
-                "  {:?} {:?} {:?} {} → {} ({} of {}) years {:?}",
+                "  {:?} {:?} {:?} {} → {} ({} of {}, long {}) years {:?}{}",
                 memory.kind,
                 memory.title,
                 memory.people,
@@ -2046,7 +2098,13 @@ mod tests {
                 date_of(memory.to_day),
                 memory.photos.len(),
                 memory.count,
-                memory.years
+                memory.long.len(),
+                memory.years,
+                if memory.recent {
+                    " — your last trip"
+                } else {
+                    ""
+                }
             );
         }
         let mut kinds: HashMap<String, usize> = HashMap::new();

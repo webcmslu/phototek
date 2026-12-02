@@ -63,7 +63,9 @@ export function memoryTitle(memory: Memory): string {
 export function memorySubtitle(memory: Memory, today: number): string {
   switch (memory.kind) {
     case "trip":
-      return t("{date} Trip", { date: months(memory.fromDay, memory.toDay) });
+      return memory.recent
+        ? t("Your last trip")
+        : t("{date} Trip", { date: months(memory.fromDay, memory.toDay) });
     case "event":
       return memory.title
         ? formatDayRange(memory.fromDay, memory.toDay)

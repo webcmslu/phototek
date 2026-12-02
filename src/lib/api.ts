@@ -1236,6 +1236,10 @@ export interface Memory {
   listing: Listing;
   /** The music style it asks for; any when absent. */
   music?: "pads" | "light";
+  /** For a trip with many photos: a longer choice, about ten minutes. */
+  long?: string[];
+  /** The latest trip, back less than two weeks ago: shown first. */
+  recent?: boolean;
 }
 
 /** What a part of a described memory was taken for. */

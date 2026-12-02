@@ -26,7 +26,8 @@ export type Icon =
   | "burst"
   | "screenshot"
   | "collections"
-  | "memories";
+  | "memories"
+  | "trip";
 
 /** The paths of each icon. */
 export const ICONS: Record<Icon, string[]> = {
@@ -182,5 +183,12 @@ export const ICONS: Record<Icon, string[]> = {
   memories: [
     "M4.5 3.5h11A1.5 1.5 0 0 1 17 5v10a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15V5a1.5 1.5 0 0 1 1.5-1.5z",
     "M8.5 7.2v5.6l4.6-2.8z",
+  ],
+  // A suitcase: the trips.
+  trip: [
+    "M4.5 6.5h11A1.5 1.5 0 0 1 17 8v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 15V8a1.5 1.5 0 0 1 1.5-1.5z",
+    "M7.5 6.5V5A1.5 1.5 0 0 1 9 3.5h2A1.5 1.5 0 0 1 12.5 5v1.5",
+    "M7 6.5v10",
+    "M13 6.5v10",
   ],
 };

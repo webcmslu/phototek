@@ -292,6 +292,8 @@
   let listing = $state.raw<Listing>({ kind: "library" });
   /** What the main area shows: a photo grid, the map or the people. */
   let section = $state<"photos" | "collections" | "map" | "people" | "duplicates" | "similar">("photos");
+  /** Which page of Collections is open: the sidebar's Trips opens all the trips. */
+  let collectionsPage = $state<"home" | "memories" | "trips">("home");
   /** The title of a listing opened from Collections (a trip, a day…). */
   let listingTitle = $state<string | null>(null);
   /** The listing was opened from Collections, which its back button returns to. */
@@ -469,6 +471,18 @@
       ofListing("favorites", { kind: "favorites" }, t("Favorites"), "heart"),
       ofListing("hidden", { kind: "hidden" }, t("Hidden"), "hidden"),
       ofSection("map", t("Map"), "map", section === "photos" && listing.kind === "area"),
+      {
+        id: "trips",
+        label: t("Trips"),
+        icon: "trip",
+        count: null,
+        selected: section === "collections" && collectionsPage === "trips",
+        target: null,
+        open: () => {
+          collectionsPage = "trips";
+          section = "collections";
+        },
+      },
       ofSection("people", t("People"), "person", section === "photos" && listing.kind === "person"),
       ofSection("duplicates", t("Duplicates"), "duplicates"),
       ofSection("similar", t("Similar shots"), "similar"),
@@ -508,10 +522,20 @@
     ["screenshots", t("Screenshots"), "screenshot"],
   ];
   const MEDIA_TYPES = ["videos", ...MEDIA_KINDS.map(([only]) => only), "raw"];
-  const UTILITIES = ["favorites", "hidden", "map", "people", "duplicates", "similar"];
+  const UTILITIES = ["favorites", "hidden", "map", "trips", "people", "duplicates", "similar"];
 
   /** The rows at the top of the sidebar, chosen with Pin and Unpin; kept per computer. */
-  let pinned = $state<string[]>(readStored("photolib.pinned", ["favorites", "map", "people", "videos"]));
+  let pinned = $state<string[]>(
+    (() => {
+      const stored = readStored("photolib.pinned", ["favorites", "map", "trips", "people", "videos"]);
+      // Trips came later: pinned once for those who had already chosen their pins.
+      if (readStored("photolib.pinnedTrips", false)) return stored;
+      const pins = stored.includes("trips") ? stored : [...stored.slice(0, 2), "trips", ...stored.slice(2)];
+      store("photolib.pinned", pins);
+      store("photolib.pinnedTrips", true);
+      return pins;
+    })(),
+  );
   const pinnedItems = $derived(pinned.flatMap((id) => sidebarItems.get(id) ?? []));
   /**
    * A pinned row is in the sidebar twice. Only the copy that was clicked is
@@ -1966,9 +1990,10 @@
       {@render row({ kind: "library" }, t("Library"), null, "library")}
       <button
         class="row"
-        class:selected={section === "collections"}
+        class:selected={section === "collections" && collectionsPage !== "trips"}
         onclick={() => {
           section = "collections";
+          collectionsPage = "home";
           fromCollections = false;
         }}
         title={t("Collections")}
@@ -2090,6 +2115,7 @@
       {:else if section === "collections"}
         <div class="map">
           <CollectionsView
+            bind:page={collectionsPage}
             libraryPath={library.path}
             {revision}
             {albums}

@@ -531,6 +531,8 @@ const fr: Record<string, string> = {
   "Recent Days": "Jours récents",
   "{n} item": "{n} élément",
   "{n} items": "{n} éléments",
+  "Your last trip": "Votre dernier voyage",
+  "Longer version": "Version longue",
   "Play Again": "Revoir",
   "See the photo": "Voir la photo",
   "See all {n} photos": "Voir les {n} photos",
