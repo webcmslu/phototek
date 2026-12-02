@@ -80,6 +80,19 @@ lu.webcms.phototek` prints a DevTools address to open in Chrome (console,
 errors, the page). It takes one client at a time: start it again for the
 next one.
 
+## Photos on the TV
+
+The viewer shows a photo's preview (1024 px, from the server's thumbnail
+cache) at once, preloads its neighbours' previews, and fades the full
+size in once the remote has rested on it for 0.7 s. On the LG OLED65CX a
+preview takes ~35 ms to decode, a camera's 20 MP original ~0.8 s (and as
+long to fetch from the NAS): loading several originals at once made moves
+wait. The 1024 px preview looks fine on a 65" 4K TV.
+
+Idea, if ever needed: a third thumbnail size on the server, 1920 px, for
+TVs: sharp at once and far lighter than the original, for some more disk
+space on the NAS and a longer first scan.
+
 ## Samsung TVs (Tizen)
 
 The same files, with `tv/tizen/config.xml` instead of `appinfo.json`:

@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import { untrack } from "svelte";
+  import { fade } from "svelte/transition";
   import { photoUrl, thumbUrl, type PhotoItem } from "../lib/api";
   import EditedImage from "../lib/EditedImage.svelte";
   import { NO_EDIT } from "../lib/edit";
@@ -184,12 +185,25 @@
            measured its box, a black frame on each move. The source changes
            only once the photo is loaded (show), so none shows half drawn. -->
       <EditedImage
-        src={full ?? thumbUrl(photo.fingerprint, "preview")}
+        src={thumbUrl(photo.fingerprint, "preview")}
         edit={photo.edit ?? NO_EDIT}
         width={photo.width}
         height={photo.height}
         fit="contain"
       />
+      <!-- The full size fades in over the preview: swapped at once, the TV
+           showed a jolt (and at times a blank frame while it decoded). -->
+      {#if full}
+        <div class="layer" in:fade={{ duration: 400 }}>
+          <EditedImage
+            src={full}
+            edit={photo.edit ?? NO_EDIT}
+            width={photo.width}
+            height={photo.height}
+            fit="contain"
+          />
+        </div>
+      {/if}
     {/if}
     <div class="info" class:shown={info}>
       <span>{dateFormat.format(new Date(photo.sortDate))}</span>
@@ -207,6 +221,14 @@
 </div>
 
 <style>
+  .layer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+  }
+
   .spinner {
     position: absolute;
     left: 50%;
