@@ -120,6 +120,11 @@ since 0.1.24; opening a library renames an older `.photolib` folder.
 - Right-click menus (the system's own) on photos, albums, folders and
   people, and "Show in Finder / Explorer / Files" for a photo.
 
+## Contributing
+
+Help is welcome, above all with NAS packages for other brands and testing on
+other TVs: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Develop
 
 Prerequisites: Node 20+, Rust 1.90+ and the
