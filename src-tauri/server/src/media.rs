@@ -2,7 +2,7 @@
 //! `photo://` protocols serve them.
 
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -13,12 +13,12 @@ use axum::response::{IntoResponse, Response};
 use phototek_core::thumbs::ThumbSize;
 use phototek_core::{db, media_server, metadata, thumbs};
 use serde::Deserialize;
+use tokio::io::AsyncReadExt;
 
 use crate::library::Library;
 
-/// The most video data sent in one response: players ask for the rest as
-/// they need it.
-const VIDEO_CHUNK: u64 = 4 * 1024 * 1024;
+/// Videos are read from the file and sent in pieces of this size.
+const STREAM_BUFFER: usize = 256 * 1024;
 
 pub async fn thumb(
     State(library): State<Arc<Library>>,
@@ -164,20 +164,29 @@ pub async fn photo(
     .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-/// A video, in pieces when asked (that is how players seek).
+/// A video, streamed from the file: the part asked for (that is how players
+/// seek), to its end. Sending only a few megabytes of an open range made
+/// LG TVs stop a video after two seconds: their player took the end of the
+/// answer for the end of the video.
 fn video(source: &Path, range: Option<&str>) -> std::io::Result<Response> {
     let mime = media_server::mime_of(source);
     let mut file = fs::File::open(source)?;
     let len = file.metadata()?.len();
+    let stream = |file: fs::File, bytes: u64| {
+        let reader = tokio::fs::File::from_std(file).take(bytes);
+        Body::from_stream(tokio_util::io::ReaderStream::with_capacity(
+            reader,
+            STREAM_BUFFER,
+        ))
+    };
     let Some(range) = range else {
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
         return Ok((
             [
                 (header::CONTENT_TYPE, mime.to_owned()),
                 (header::ACCEPT_RANGES, "bytes".to_owned()),
+                (header::CONTENT_LENGTH, len.to_string()),
             ],
-            bytes,
+            stream(file, len),
         )
             .into_response());
     };
@@ -188,18 +197,17 @@ fn video(source: &Path, range: Option<&str>) -> std::io::Result<Response> {
         )
             .into_response());
     };
-    let last = last.min(first + VIDEO_CHUNK - 1);
-    let mut bytes = vec![0u8; (last - first + 1) as usize];
     file.seek(SeekFrom::Start(first))?;
-    file.read_exact(&mut bytes)?;
+    let bytes = last - first + 1;
     Ok((
         StatusCode::PARTIAL_CONTENT,
         [
             (header::CONTENT_TYPE, mime.to_owned()),
             (header::ACCEPT_RANGES, "bytes".to_owned()),
             (header::CONTENT_RANGE, format!("bytes {first}-{last}/{len}")),
+            (header::CONTENT_LENGTH, bytes.to_string()),
         ],
-        Body::from(bytes),
+        stream(file, bytes),
     )
         .into_response())
 }
