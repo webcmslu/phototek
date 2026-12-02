@@ -9,7 +9,9 @@
     "email": "phototek@webcms.lu",
     "website": "https://phototek.webcms.lu",
     "architecture": "x86-64",
-    "firmware": "4.1.0"
+    "firmware": "4.1.0",
+    "default-lang": "en-US",
+    "privacy-statement": "https://phototek.webcms.lu/privacy/"
   },
   "adm-desktop": {
     "app": {

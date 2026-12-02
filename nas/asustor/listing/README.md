@@ -8,6 +8,7 @@ by `tools/build-asustor.sh` from `nas/asustor/CONTROL/`).
 |---|---|
 | Developer account | olivier@webcms.lu |
 | Contact email (also in `CONTROL/config.json`) | phototek@webcms.lu |
+| Privacy statement (`privacy-statement` in `config.json`) | https://phototek.webcms.lu/privacy/ |
 | Website | https://phototek.webcms.lu |
 | Icon, 256 × 256 | `../CONTROL/icon.png` |
 | Screenshot, 600 × 300 | `screenshot-600x300.png` (and `screenshot-1200x600.png`) |
