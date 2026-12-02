@@ -359,7 +359,11 @@
       // Two on each side: a quick flick shows the second before it settles.
       for (const neighbour of [wanted + 1, wanted - 1, wanted + 2, wanted - 2]) {
         pages.load(neighbour).then((item) => {
-          if (item) new Image().src = thumbUrl(item.fingerprint, "preview");
+          if (!item) return;
+          // After the photo on screen: a NAS makes missing previews on demand.
+          const preload = new Image();
+          preload.fetchPriority = "low";
+          preload.src = thumbUrl(item.fingerprint, "preview");
         });
       }
     });
@@ -1000,7 +1004,8 @@
       <div class="track" style:transform={shift ? `translateX(${shift}px)` : null}>
       <!-- Always there, so they are decoded before the finger moves. -->
       {#if !editing}
-        {#each neighbours as { side, item } (side)}
+        <!-- Keyed by photo: an <img> given a new src keeps showing the old picture until the new one comes. -->
+        {#each neighbours as { side, item } (item?.fingerprint ?? side)}
           <div class="side" style:left="{side * (stageWidth + SLIDE_GAP)}px" aria-hidden="true">
             {#if item?.edit}
               <EditedImage
@@ -1037,14 +1042,16 @@
         {/if}
       {:else if src && shownEdit}
         <div class="edited" style:transform="translate({x}px, {y}px) scale({scale})">
-          <EditedImage
-            {src}
-            alt={fileName}
-            edit={shownEdit}
-            width={natural?.width ?? null}
-            height={natural?.height ?? null}
-            fit="contain"
-          />
+          {#key photo?.fingerprint}
+            <EditedImage
+              {src}
+              alt={fileName}
+              edit={shownEdit}
+              width={natural?.width ?? null}
+              height={natural?.height ?? null}
+              fit="contain"
+            />
+          {/key}
         </div>
         {#if editArea}
           <div
@@ -1058,6 +1065,8 @@
           </div>
         {/if}
       {:else if src}
+        <!-- A new element for each photo, so the last one never lingers while this one loads. -->
+        {#key photo?.fingerprint}
         {#if photo && fullSizeReady !== photo.fingerprint}
           <img
             src={thumbUrl(photo.fingerprint, "grid")}
@@ -1072,8 +1081,10 @@
           {src}
           alt={fileName}
           draggable="false"
+          fetchpriority="high"
           style:transform="translate({x}px, {y}px) scale({scale})"
         />
+        {/key}
         {#if livePlaying && photo?.liveVideo}
           <!-- svelte-ignore a11y_media_has_caption -->
           <video
