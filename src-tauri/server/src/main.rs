@@ -168,12 +168,18 @@ async fn main() {
 
     let index = web_dir.join("index.html");
     let (first, first_access) = libraries[0].clone();
+    // The first folder at the server's own address too: the apps connected
+    // before there were several folders keep working.
+    let first_routes = library_routes(first.clone(), first_access);
+    // GET is the home page's list; POST is the library's own `folders`
+    // command (its subfolders), which this route would otherwise refuse.
     let mut app = Router::new().route(
         "/api/folders",
         get(move || {
             let listed = listed.clone();
             async move { axum::Json((*listed).clone()) }
-        }),
+        })
+        .post_service(first_routes.clone()),
     );
     for (library, access) in &libraries {
         app = app.nest(
@@ -181,9 +187,7 @@ async fn main() {
             library_routes(library.clone(), access.clone()),
         );
     }
-    // The first folder at the server's own address too: the apps connected
-    // before there were several folders keep working.
-    app = app.merge(library_routes(first.clone(), first_access));
+    app = app.merge(first_routes);
     if let Some(root) = setup {
         let setup = Arc::new(setup::Setup {
             root,
