@@ -93,6 +93,16 @@ Idea, if ever needed: a third thumbnail size on the server, 1920 px, for
 TVs: sharp at once and far lighter than the original, for some more disk
 space on the NAS and a longer first scan.
 
+Memories play `light` on a TV (`MemoryPlayer`): previews only, decoded
+before they show; no blurred copy behind upright photos; and lighter music
+(a 1.2 s echo instead of 3 s, one voice per pad note). With originals, the
+blur and the full music, the CX stuttered, sound included.
+
+The home page's memories, trips and people take a NAS 7 to 15 s to work
+out on a large library (an Intel Celeron, 80,000 photos): the server keeps
+them until the index changes, and works them out again after each scan
+(`Library::collections`).
+
 ## Samsung TVs (Tizen)
 
 The same files, with `tv/tizen/config.xml` instead of `appinfo.json`:
