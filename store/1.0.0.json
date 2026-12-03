@@ -1,30 +1,27 @@
 {
   "version": "1.0.0",
-  "revision": 1,
-  "date": "2026-11-28",
-  "status": "in development",
+  "revision": 2,
+  "date": "2026-12-03",
+  "status": "ready to submit",
   "headline": {
     "en": "First release",
     "fr": "Première version",
     "de": "Erste Version"
   },
   "builds": {
-    "iosBuild": null,
-    "androidVersionCode": null,
+    "iosBuild": 16,
+    "androidVersionCode": 1,
     "androidVersionName": "1.0.0"
   },
   "notes": [
-    "The phone app shows a Phototek server's library (src-tauri/src/mobile.rs); it builds and runs in the iOS simulator and the Android emulator.",
+    "Submit a fresh build from main: iOS build 16 and Android versionCode 1 predate trips (“your last trip first”, 3d95a03). Android versionCode 1 (2026-11-28) also lacks every phone fix since: upload versionCode 2 or later.",
     "What's New is unused on a first submission: it starts with 1.0.1.",
-    "Demo server up on 2026-11-28 at https://demo-phototek.webcms.lu (web/k8s/demo); the app's first screen has “Try the demo”.",
-    "Privacy page live on 2026-11-28: https://phototek.webcms.lu/privacy/ (English, French, German; web/public/privacy/)."
+    "Demo server: https://demo-phototek.webcms.lu, “Try the demo” on the first screen. Check it answers on the day you submit.",
+    "Privacy page: https://phototek.webcms.lu/privacy/ (English, French, German).",
+    "Phototek Plus (€9.99, Family Sharing on) was bought in the sandbox on Olivier's iPad: attach it to this version in App Store Connect, and activate it in Play.",
+    "CONFIRM on Play: the Data safety form and the photo permission declaration are new questions for this app; answers proposed under Play declarations."
   ],
-  "holds": [
-    {
-      "scope": "all",
-      "text": " Price: free, with a one-time unlock (about 9.99 €) for automatic upload, freeing up space, memories with music and videos. The in-app purchase isn't built yet."
-    }
-  ],
+  "holds": [],
   "whatsNew": {
     "appStore": {
       "en": "",

@@ -5,7 +5,7 @@
   var DATA = window.__STORE_SHEET__;
   var common = DATA.common;
   var LOCALES = common.app.locales;
-  var LOCALE_NAMES = { fr: "Français", en: "English" };
+  var LOCALE_NAMES = { fr: "Français", en: "English", de: "Deutsch" };
   var STORES = common.app.stores; // ["ios"] until Android ships, then ["ios", "play"]
 
   var state = {
@@ -310,6 +310,8 @@
         ["versionCode", String(ver.builds.androidVersionCode)],
         ["versionName", ver.builds.androidVersionName]
       ], ["Field", "Value"])),
+      refBlock("play.decl", "App content (Policy → App content)",
+        table(common.playDeclarations || [], ["Section", "Answer"])),
       refBlock("play.rating", "Content rating → expected " + common.ageRating.play.expected,
         table(common.ageRating.play.answers, ["Question", "Answer"])),
       refBlock("play.shots", "Screenshots", table(common.screenshots.play, ["Type", "Specs"])),
@@ -344,7 +346,7 @@
     g2.appendChild(el("div", "eyebrow", "Reference"));
     [["ios.urls", "URLs & contact"], ["ios.review", "App Review info"], ["ios.iap", "In-app purchases"],
      ["ios.privacy", "App Privacy"], ["ios.rating", "Age rating"], ["ios.shots", "Screenshots"],
-     ["play.diff", "Play vs App Store"]].filter(function (r) {
+     ["play.decl", "Play app content"], ["play.diff", "Play vs App Store"]].filter(function (r) {
       return STORES.indexOf(r[0].split(".")[0]) >= 0;
     }).forEach(function (r) {
       var a = el("a");
