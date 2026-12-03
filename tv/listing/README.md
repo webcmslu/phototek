@@ -49,5 +49,5 @@ Phototek zeigt die Fotos und Videos Ihrer eigenen Mediathek auf Ihrem Fernseher,
 
 Auf dem Fernseher verbindet sich Phototek mit dem Phototek-Server auf Ihrem NAS oder Computer, bei Ihnen zu Hause: Geben Sie seine Adresse einmal ein, der Fernseher merkt sie sich. Ihre Fotos bleiben zu Hause: Nichts wird an irgendjemanden gesendet.
 
-Noch kein Server? Wählen Sie „Demo ausprobieren", um Phototek mit Beispielfotos kennenzulernen. Den Server installieren Sie über https://phototek.webcms.lu
+Noch kein Server? Wählen Sie „Demo ausprobieren“, um Phototek mit Beispielfotos kennenzulernen. Den Server installieren Sie über https://phototek.webcms.lu
 ```
