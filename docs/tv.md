@@ -42,7 +42,7 @@ Samsung (Tizen) and Android TV.
   `lu.webcms.phototek`, icons, `disableBackHistoryAPI` so the app handles
   Back itself, an empty `requiredACG` as it calls no webOS services).
   `tools/build-tv.sh` sets the version in it and in Tizen's `config.xml`
-  from `package.json`.
+  from `package.json`. LG's Seller Lounge refuses versions below 1.0.0.
 
 ## Try it on a computer
 
