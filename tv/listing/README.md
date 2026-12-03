@@ -51,3 +51,11 @@ Auf dem Fernseher verbindet sich Phototek mit dem Phototek-Server auf Ihrem NAS 
 
 Noch kein Server? Wählen Sie „Demo ausprobieren“, um Phototek mit Beispielfotos kennenzulernen. Den Server installieren Sie über https://phototek.webcms.lu
 ```
+
+## Test Info
+
+- **UX scenario** (required): `ux-scenario-phototek.pdf`, made from
+  `ux-scenario/ux.html` (Chrome: `--headless --print-to-pdf`). It walks the
+  tester through "Try the demo", the remote's keys and each screen.
+- Test account and voucher: not applicable. Geo IP block: no. Billing: free.
+  In-app ads: not applicable.

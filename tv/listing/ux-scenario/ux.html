@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Phototek – UX scenario for LG App QA</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm; }
+  body { font: 10.5pt/1.45 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #1a1a1a; }
+  h1 { font-size: 20pt; margin: 0 0 2mm; color: #16213A; }
+  h2 { font-size: 13pt; margin: 7mm 0 2mm; color: #16213A; border-bottom: 1px solid #ccd; padding-bottom: 1mm; }
+  .sub { color: #555; margin: 0 0 5mm; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0; }
+  th, td { border: 1px solid #ccd; padding: 1.6mm 2.4mm; text-align: left; vertical-align: top; }
+  th { background: #eef0f6; font-weight: 600; }
+  .step { display: flex; gap: 5mm; margin: 4mm 0; break-inside: avoid; align-items: flex-start; }
+  .step img { width: 92mm; border: 1px solid #ccd; border-radius: 1.5mm; flex: none; }
+  .step .n { font-weight: 700; color: #16213A; }
+  .step p { margin: 0 0 1.5mm; }
+  ul { margin: 1mm 0; padding-left: 5mm; }
+  .note { background: #f6f7fb; border-left: 3px solid #16213A; padding: 2mm 3mm; margin: 3mm 0; }
+  .pb { break-before: page; }
+</style>
+</head>
+<body>
+
+<h1>Phototek: UX scenario</h1>
+<p class="sub">App ID <b>lu.webcms.phototek</b> · version 1.0.0 · webOS 5 (2020) and later · 1920×1080<br>
+Seller: WebCMS Sàrl, Luxembourg · phototek@webcms.lu · https://phototek.webcms.lu</p>
+
+<h2>What the app does</h2>
+<p>Phototek shows a person's own photo library on the TV. The photos are on the user's NAS or
+computer, at home, where the Phototek server (free, open source) indexes them. The TV app connects
+to that server over the home network. There is no cloud service, no account, no advertising and no
+payment in the TV app.</p>
+
+<div class="note"><b>For testing, no server or account is needed:</b> press <b>"Try the demo"</b> on the first
+screen. It connects to our public demo server, <b>https://demo-phototek.webcms.lu</b>, which holds 163
+public-domain photos, with memories and trips.</div>
+
+<h2>Remote control keys</h2>
+<table>
+  <tr><th style="width:32%">Key</th><th>Action</th></tr>
+  <tr><td>▲ ▼ ◀ ▶ (arrows)</td><td>Move the focus between buttons and photos. In a photo: ◀ ▶ show the previous / next photo.</td></tr>
+  <tr><td>OK</td><td>Open the focused item. In a photo: show or hide its details (date, position in the list). On a video: play / pause.</td></tr>
+  <tr><td>▶ / ❚❚ (Play, Pause)</td><td>In a photo: start or stop the slideshow. In a memory: pause / resume.</td></tr>
+  <tr><td>Back</td><td>Go back to the previous screen. On the first screen, leave the app.</td></tr>
+  <tr><td>Magic Remote pointer</td><td>Point and click any button or photo (same as focus + OK).</td></tr>
+</table>
+<p>The app uses no other keys, no voice, camera or gamepad, and no webOS service (empty <code>requiredACG</code>).
+While a photo slideshow or a memory plays, the TV's screen saver is held off (<code>screenSaverProperties</code>).</p>
+
+<h2 class="pb">Scenario</h2>
+
+<div class="step">
+  <img src="0-connect.jpg">
+  <div>
+    <p><span class="n">1. Launch.</span> The connection screen opens, focus on the first field.</p>
+    <ul>
+      <li><b>Server address</b> and <b>Password</b>: for a user's own server (for example 192.168.1.20:8642). Text is typed with the TV's on-screen keyboard.</li>
+      <li><b>Try the demo</b>: move down with ▼ and press OK. <b>Use this for QA.</b></li>
+    </ul>
+    <p>An unreachable address shows a message under the form; nothing else happens.</p>
+  </div>
+</div>
+
+<div class="step">
+  <img src="screenshot-1-home.jpg">
+  <div>
+    <p><span class="n">2. Home.</span> Rows of Memories, Recent Days, Trips, People, Albums, and the Library
+    (All Photos, Favorites, Videos).</p>
+    <p>Arrows move between cards; rows scroll so the focused card stays visible. OK opens a card.</p>
+    <p>The server is remembered: next time the app opens on this screen. Back here leaves the app.</p>
+  </div>
+</div>
+
+<div class="step">
+  <img src="screenshot-2-grid.jpg">
+  <div>
+    <p><span class="n">3. A grid of photos.</span> For example Library › All Photos, or a day, a trip, a person.</p>
+    <p>Arrows move between photos; the grid scrolls. OK opens the photo. Back returns to Home.</p>
+  </div>
+</div>
+
+<div class="step">
+  <img src="screenshot-3-viewer.jpg">
+  <div>
+    <p><span class="n">4. A photo, full screen.</span></p>
+    <ul>
+      <li>◀ ▶: previous / next photo. A small spinner shows while a large photo loads.</li>
+      <li>OK: shows the date and the position (e.g. 12 / 163) for a few seconds.</li>
+      <li>▶ / ❚❚: starts / stops the slideshow (a new photo every few seconds).</li>
+      <li>Videos play with the TV's player; OK pauses / resumes.</li>
+      <li>Back: returns to the grid, on the same photo.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="step">
+  <img src="screenshot-4-memory.jpg">
+  <div>
+    <p><span class="n">5. A memory.</span> On Home, open a card of the Memories row.</p>
+    <p>Its title shows, then the photos play by themselves with slow movement and soft music
+    (generated by the app, no audio file is downloaded).</p>
+  </div>
+</div>
+
+<div class="step">
+  <img src="5-memory-playing.jpg">
+  <div>
+    <p><span class="n">6. A memory playing.</span></p>
+    <ul>
+      <li>OK or ▶ / ❚❚: pause / resume.</li>
+      <li>At the end, buttons offer to play it again, a longer version (for long trips) or to see all its photos.</li>
+      <li>Back: returns to Home.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>Network, data and privacy</h2>
+<ul>
+  <li>The app talks only to the server the user chose (or the demo server), over HTTP(S). It sends nothing to WebCMS or to any third party; no analytics.</li>
+  <li>The server address (and password, if any) is stored on the TV only, to reconnect next time.</li>
+  <li>Without a network, the connection screen shows an error message; the app does not crash.</li>
+  <li>Privacy policy: https://phototek.webcms.lu/privacy/</li>
+</ul>
+
+</body>
+</html>
