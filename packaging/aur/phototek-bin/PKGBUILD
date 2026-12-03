@@ -1,0 +1,23 @@
+# Maintainer: WebCMS Sàrl <phototek at webcms dot lu>
+#
+# Phototek for Arch Linux and Omarchy, from the .deb of each GitHub release.
+# Kept in https://github.com/webcmslu/phototek (packaging/aur); see the README
+# there to publish a new version.
+pkgname=phototek-bin
+pkgver=1.0.2
+pkgrel=1
+pkgdesc="Photo library for your own disk or NAS: memories, people, map, search by content. No cloud."
+arch=('x86_64')
+url="https://phototek.webcms.lu"
+license=('GPL-3.0-only')
+depends=('webkit2gtk-4.1' 'gtk3' 'libheif' 'ffmpeg' 'gst-libav' 'gst-plugins-good' 'hicolor-icon-theme')
+provides=('phototek')
+conflicts=('phototek')
+options=('!strip' '!debug')
+source=("https://github.com/webcmslu/phototek/releases/download/v${pkgver}/Phototek_${pkgver}_amd64.deb")
+sha256sums=('a3fd63cd6e6f2becccb2b7e7e82546e5067791184b2e773ab2e18d5205421614')
+
+package() {
+  bsdtar -xf data.tar.* -C "${pkgdir}"
+  chmod 755 "${pkgdir}/usr/bin/phototek"
+}

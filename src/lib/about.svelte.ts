@@ -47,9 +47,11 @@ export async function checkForUpdate(): Promise<void> {
   checked = true;
   // A server updates with its container, not from here.
   if (noDesktop) return;
+  let suffix: string | null = null;
   try {
     [about.name, about.version] = await Promise.all([getName(), getVersion()]);
-    const [response, suffix] = await Promise.all([
+    let response: Response;
+    [response, suffix] = await Promise.all([
       fetch(LATEST_API, { headers: { Accept: "application/vnd.github+json" } }),
       invoke<string | null>("release_asset_suffix"),
     ]);
@@ -61,11 +63,15 @@ export async function checkForUpdate(): Promise<void> {
     const latest = String(release.tag_name ?? "").replace(/^v/, "");
     if (!latest || !isNewer(latest, about.version)) return;
     // Straight to the installer for this system, else the release page.
-    const asset = suffix ? release.assets?.find((a) => a.name.endsWith(suffix)) : undefined;
+    const ending = suffix;
+    const asset = ending ? release.assets?.find((a) => a.name.endsWith(ending)) : undefined;
     about.update = { version: latest, url: asset?.browser_download_url ?? RELEASES };
   } catch {
     // No network, or no answer: no notice.
   }
+  // Installed some other way (the AUR on Arch, for one): the package
+  // manager updates it, and the signed installer would be the wrong one.
+  if (!suffix) return;
   try {
     signed = await check();
     if (signed) {
