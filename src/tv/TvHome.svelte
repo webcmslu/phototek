@@ -319,10 +319,11 @@
     color: rgb(255 255 255 / 0.8);
   }
 
+  /* Centred with text-align and margins: Chromium 68 (LG, 2020) can't lay
+     out a button as a grid. */
   .person {
-    display: grid;
-    justify-items: center;
-    gap: 12px;
+    display: block;
+    text-align: center;
     width: 200px;
     border-radius: 24px;
     padding-bottom: 8px;
@@ -331,6 +332,7 @@
   .face {
     position: relative;
     display: block;
+    margin: 0 auto 12px;
     width: 180px;
     height: 180px;
     border-radius: 50%;
@@ -339,10 +341,10 @@
   }
 
   .tile {
-    display: grid;
-    place-items: center;
+    display: block;
     width: 360px;
     height: 160px;
+    line-height: 160px;
     border-radius: 18px;
     background: var(--surface);
     font-size: 30px;

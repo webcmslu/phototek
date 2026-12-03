@@ -36,8 +36,8 @@
     onshowall: () => void;
     /** Saves the memory as a video (not offered when absent, as on a TV). */
     onexport?: () => void;
-    /** Previews only and no blur, for TVs: their processors can't decode 20 MP
-     *  photos and blur full-screen copies while the music plays. */
+    /** Previews only, still and without blur, for TVs: their processors can't
+     *  decode 20 MP photos, move them and blur copies while the music plays. */
     light?: boolean;
   }
   let { libraryPath, memory, onclose, onshowall, onexport, light = false }: Props = $props();
@@ -567,6 +567,11 @@
     inset: 0;
     animation-timing-function: linear;
     animation-fill-mode: both;
+  }
+  /* Still on a TV: its chip can't move a full-screen photo and make the
+     music at once (the sound stuttered from the first photo on). */
+  .light .drift {
+    animation-name: none;
   }
   .drift.paused,
   .fill.paused {
