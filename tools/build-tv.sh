@@ -17,14 +17,10 @@ npm run build:tv
 mkdir -p build
 # The TV packages carry the app's version (package.json), set at each release.
 version=$(node -p "require('./package.json').version")
-# LG's Seller Lounge refuses versions below 1.0.0, so the webOS package is one
-# major version ahead of the app: 0.1.35 is 1.1.35 on LG. It still grows with
-# every release, as the store requires.
-webos_version=$(node -p "const [a, ...r] = process.argv[1].split('.'); [Number(a) + 1, ...r].join('.')" "$version")
 node -e '
   const f = "dist-tv/appinfo.json", fs = require("fs");
   const a = JSON.parse(fs.readFileSync(f)); a.version = process.argv[1];
-  fs.writeFileSync(f, JSON.stringify(a, null, 2) + "\n");' "$webos_version"
+  fs.writeFileSync(f, JSON.stringify(a, null, 2) + "\n");' "$version"
 
 if [ "${1:-}" = "tizen" ]; then
   rm -rf build/tizen
