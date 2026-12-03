@@ -14,7 +14,7 @@ Samsung (Tizen) and Android TV.
 - **A grid** of photos, loaded as you move down; **OK** opens a photo full
   screen. **◀ ▶** move through the photos, **OK** shows or hides the date,
   **▶︎❙❙** starts or stops a slideshow, videos play.
-- **Back** goes back one screen, and leaves the app from the home screen.
+- **Back** goes back one screen. From the home screen it goes to the server's folders (when it has several), then to its address, and only then leaves the app.
 - **First start:** the server's address (e.g. `192.168.1.20:8642`) and its
   password, or **Try the demo**. The TV remembers the server.
 

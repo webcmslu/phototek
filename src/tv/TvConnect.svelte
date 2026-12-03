@@ -82,6 +82,16 @@
       busy = false;
     }
   }
+
+  /** The remote's Back: from a server's folders to its address. False when there is nothing to go back to. */
+  export function back(): boolean {
+    if (!choosing) return false;
+    if (!address.trim()) address = choosing.base.replace(/^https?:\/\//, "").replace(/\/$/, "");
+    choosing = null;
+    error = null;
+    setTimeout(focusFirst);
+    return true;
+  }
 </script>
 
 <div class="connect">

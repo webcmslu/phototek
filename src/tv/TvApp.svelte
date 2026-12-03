@@ -30,6 +30,8 @@
   const focusWas = new Map<number, HTMLElement>();
   /** The viewer on top handles its own keys. */
   let viewer = $state<{ handleKey: (key: string) => boolean } | null>(null);
+  /** The connect screen, which goes back from a server's folders to its address. */
+  let connectView = $state<{ back: () => boolean } | null>(null);
 
   const top = $derived(screens.at(-1));
 
@@ -58,7 +60,10 @@
 
   async function back() {
     if (screens.length <= 1) {
-      // Back on the first screen leaves the app, as TV apps do.
+      // Back climbs out of a folder to the server's folders, then to its
+      // address, and only then leaves the app, as TV apps do.
+      if (top?.kind === "home" && hasFolders) return disconnect();
+      if (top?.kind === "connect" && connectView?.back()) return;
       void exitApp();
       return;
     }
@@ -131,7 +136,7 @@
 {#each screens as screen, index (index)}
   <div class="screen" class:hidden={index < screens.length - 1} data-screen>
     {#if screen.kind === "connect"}
-      <TvConnect onconnected={connected} base={screen.base ?? null} />
+      <TvConnect bind:this={connectView} onconnected={connected} base={screen.base ?? null} />
     {:else if screen.kind === "home"}
       <TvHome
         {libraryPath}
