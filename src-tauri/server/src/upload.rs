@@ -188,7 +188,10 @@ async fn write_body(path: &Path, body: Body) -> std::io::Result<()> {
         file.write_all(&chunk).await?;
     }
     file.flush().await?;
-    file.sync_all().await
+    let file = file.into_std().await;
+    tokio::task::spawn_blocking(move || phototek_core::org::sync_file(&file))
+        .await
+        .map_err(std::io::Error::other)?
 }
 
 /// A name usable as one path component: no folders, nothing hidden, no

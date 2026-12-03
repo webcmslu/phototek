@@ -3407,6 +3407,7 @@ dependencies = [
  "getrandom 0.3.4",
  "image",
  "kamadak-exif",
+ "libc",
  "libheif-rs",
  "rayon",
  "rusqlite",

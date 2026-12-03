@@ -497,8 +497,30 @@ fn append(log: &Path, events: &[Event]) -> io::Result<()> {
 
     let mut file = OpenOptions::new().append(true).create(true).open(log)?;
     file.write_all(&buffer)?;
-    match file.sync_data() {
-        Err(e) if sync_unsupported(&e) => Ok(()),
+    sync_file(&file)
+}
+
+/// Forces a written file out to the disk. On macOS, `File::sync_all` asks for
+/// a full sync (`F_FULLFSYNC`), which SMB shares refuse with "Operation not
+/// supported" (os error 45): a NAS library would then fail every write. There
+/// a plain `fsync` is used instead, and where even that can't be done the
+/// data was still written, it just can't be forced out any sooner.
+pub fn sync_file(file: &File) -> io::Result<()> {
+    match file.sync_all() {
+        Err(e) if sync_unsupported(&e) => {
+            #[cfg(unix)]
+            {
+                use std::os::fd::AsRawFd;
+                // SAFETY: the descriptor belongs to `file`, open for this call.
+                if unsafe { libc::fsync(file.as_raw_fd()) } != 0 {
+                    let e = io::Error::last_os_error();
+                    if !sync_unsupported(&e) {
+                        return Err(e);
+                    }
+                }
+            }
+            Ok(())
+        }
         result => result,
     }
 }

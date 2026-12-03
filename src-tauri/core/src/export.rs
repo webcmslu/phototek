@@ -145,10 +145,8 @@ fn write_jpeg(target: &Path, picture: &RgbImage) -> Result<(), ThumbError> {
     let result = (|| -> Result<(), ThumbError> {
         let mut writer = BufWriter::new(File::create(&partial)?);
         JpegEncoder::new_with_quality(&mut writer, JPEG_QUALITY).encode_image(picture)?;
-        writer
-            .into_inner()
-            .map_err(|e| e.into_error())?
-            .sync_all()?;
+        let file = writer.into_inner().map_err(|e| e.into_error())?;
+        crate::org::sync_file(&file)?;
         fs::rename(&partial, target)?;
         Ok(())
     })();

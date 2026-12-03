@@ -27,6 +27,10 @@ tract-onnx = "0.23"
 # Downloads those models the first time face grouping is switched on.
 ureq = "2"
 
+# fsync, where macOS's full sync is refused (SMB shares): see org::sync_file.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # macOS decodes HEIC with its own ImageIO framework (see heic_macos.rs), so
 # libheif is only used on the other systems.
 [target.'cfg(not(target_os = "macos"))'.dependencies]

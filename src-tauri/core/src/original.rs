@@ -90,7 +90,7 @@ pub fn rewrite(source: &Path, orientation: Option<u8>, edit: &Edit) -> Result<()
     let result = (|| -> io::Result<()> {
         let mut file = File::create(&partial)?;
         file.write_all(&bytes)?;
-        file.sync_all()?;
+        crate::org::sync_file(&file)?;
         fs::rename(&partial, source)
     })();
     if result.is_err() {

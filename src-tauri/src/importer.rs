@@ -1362,9 +1362,17 @@ fn copy_checked(
             on_bytes(n as u64);
         }
         if let Some(modified) = modified {
-            output.set_modified(modified)?;
+            // The date is a courtesy: a disk that can't keep it still gets the photo.
+            if let Err(e) = output.set_modified(modified) {
+                if !matches!(
+                    e.kind(),
+                    io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
+                ) {
+                    return Err(e);
+                }
+            }
         }
-        output.sync_all()?;
+        phototek_core::org::sync_file(&output)?;
         drop(output);
 
         let mut written_hash = blake3::Hasher::new();
