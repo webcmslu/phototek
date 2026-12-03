@@ -333,3 +333,32 @@ jobs:
         run: |
           tools/build-asustor.sh "${TAG#v}"
           gh release upload "$TAG" dist-nas/*.apk --clobber
+
+  # The Arch Linux (and Omarchy) package: the release's .deb repackaged with
+  # packaging/aur/phototek-bin, attached under a fixed name so that
+  # releases/latest/download/phototek-x86_64.pkg.tar.zst is always the latest
+  # (the website gives that command until the package is on the AUR).
+  arch:
+    needs: [draft, build]
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel github-cli
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          cd packaging/aur/phototek-bin
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "Phototek_${version}_amd64.deb"
+          sed -i "s/^pkgver=.*/pkgver=${version}/; s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+          sed -i "s/^sha256sums=.*/sha256sums=('$(sha256sum "Phototek_${version}_amd64.deb" | cut -d' ' -f1)')/" PKGBUILD
+          # makepkg won't run as root; -d: a binary package needs no build dependencies.
+          useradd -m builder
+          chown -R builder .
+          su builder -c "makepkg -d --noconfirm"
+          cp phototek-bin-*.pkg.tar.zst /tmp/phototek-x86_64.pkg.tar.zst
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" /tmp/phototek-x86_64.pkg.tar.zst --clobber

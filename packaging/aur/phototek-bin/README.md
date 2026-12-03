@@ -6,7 +6,21 @@
 yay -S phototek-bin
 ```
 
-## Publish a new version
+## Until it is on the AUR
+
+Each release also carries `phototek-x86_64.pkg.tar.zst`, built from this
+`PKGBUILD` by the `arch` job of `.github/workflows/release.yml`. The website
+gives Arch and Omarchy users:
+
+```sh
+curl -LO https://github.com/webcmslu/phototek/releases/latest/download/phototek-x86_64.pkg.tar.zst
+sudo pacman -U phototek-x86_64.pkg.tar.zst
+```
+
+(pacman wants a signature for a package it downloads itself, not for a
+local file: hence curl first.)
+
+## Publish a new version on the AUR
 
 After each release, in this folder:
 
