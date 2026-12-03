@@ -14,5 +14,12 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=ImageCaptureCore");
         println!("cargo:rustc-link-lib=framework=Foundation");
     }
+    // Google Play wants native libraries aligned to 16 KB memory pages
+    // (Android 15 devices can use them); the NDK's default is 4 KB. Here and
+    // not in .cargo/config.toml: Tauri's Android build sets RUSTFLAGS, which
+    // overrides that file's rustflags.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
+    }
     tauri_build::build()
 }

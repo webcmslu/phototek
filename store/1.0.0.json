@@ -10,11 +10,11 @@
   },
   "builds": {
     "iosBuild": 17,
-    "androidVersionCode": 2,
+    "androidVersionCode": 3,
     "androidVersionName": "1.0.0"
   },
   "notes": [
-    "Builds from main on 2026-12-03 (9981920): iOS build 17 uploaded to TestFlight, Android versionCode 2 built (.aab) for Play internal testing. Test both on a phone against the NAS and the demo, then submit these.",
+    "Builds from main on 2026-12-03 (9981920): iOS build 17 uploaded to TestFlight, Android versionCode 3 built (.aab; 2 was refused by Play: 4 KB page alignment). Test both on a phone against the NAS and the demo, then submit these.",
     "App Store: What's New stays empty on a first submission. Play: release notes are optional, but filled in for this first release.",
     "Demo server: https://demo-phototek.webcms.lu, “Try the demo” on the first screen. Check it answers on the day you submit.",
     "Privacy page: https://phototek.webcms.lu/privacy/ (English, French, German).",
@@ -29,9 +29,9 @@
       "de": ""
     },
     "play": {
-      "en": "First release of Phototek on Android. Browse the photos on your Phototek server (NAS or computer) or try the demo: memories of your trips, people, map, albums, and search by what a photo shows. No cloud, no account, no ads.",
-      "fr": "Première version de Phototek sur Android. Parcourez les photos de votre serveur Phototek (NAS ou ordinateur) ou essayez la démo : souvenirs de vos voyages, personnes, carte, albums et recherche par contenu. Pas de cloud, pas de compte, pas de publicité.",
-      "de": "Erste Version von Phototek für Android. Durchsuchen Sie die Fotos Ihres Phototek-Servers (NAS oder Computer) oder probieren Sie die Demo: Erinnerungen an Ihre Reisen, Personen, Karte, Alben und Suche nach Bildinhalt. Keine Cloud, kein Konto, keine Werbung."
+      "en": "First release of Phototek on Android. Browse the photos on your Phototek server (NAS or computer) or try the demo: memories of your trips, people, map, albums, and search by what a photo shows. Back up your phone's photos and videos to your own server. No cloud, no account, no ads.",
+      "fr": "Première version de Phototek sur Android. Parcourez les photos de votre serveur Phototek (NAS ou ordinateur) ou essayez la démo : souvenirs de vos voyages, personnes, carte, albums et recherche par contenu. Sauvegardez les photos et vidéos du téléphone sur votre propre serveur. Pas de cloud, pas de compte, pas de publicité.",
+      "de": "Erste Version von Phototek für Android. Durchsuchen Sie die Fotos Ihres Phototek-Servers (NAS oder Computer) oder probieren Sie die Demo: Erinnerungen an Ihre Reisen, Personen, Karte, Alben und Suche nach Bildinhalt. Sichern Sie die Fotos und Videos des Telefons auf Ihrem eigenen Server. Keine Cloud, kein Konto, keine Werbung."
     }
   }
 }
