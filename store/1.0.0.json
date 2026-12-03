@@ -15,7 +15,7 @@
   },
   "notes": [
     "Builds from main on 2026-12-03 (9981920): iOS build 17 uploaded to TestFlight, Android versionCode 2 built (.aab) for Play internal testing. Test both on a phone against the NAS and the demo, then submit these.",
-    "What's New is unused on a first submission: it starts with 1.0.1.",
+    "App Store: What's New stays empty on a first submission. Play: release notes are optional, but filled in for this first release.",
     "Demo server: https://demo-phototek.webcms.lu, “Try the demo” on the first screen. Check it answers on the day you submit.",
     "Privacy page: https://phototek.webcms.lu/privacy/ (English, French, German).",
     "Phototek Plus (€9.99, Family Sharing on) was bought in the sandbox on Olivier's iPad: attach it to this version in App Store Connect, and activate it in Play.",
@@ -29,9 +29,9 @@
       "de": ""
     },
     "play": {
-      "en": "",
-      "fr": "",
-      "de": ""
+      "en": "First release of Phototek on Android. Browse the photos on your Phototek server (NAS or computer) or try the demo: memories of your trips, people, map, albums, and search by what a photo shows. No cloud, no account, no ads.",
+      "fr": "Première version de Phototek sur Android. Parcourez les photos de votre serveur Phototek (NAS ou ordinateur) ou essayez la démo : souvenirs de vos voyages, personnes, carte, albums et recherche par contenu. Pas de cloud, pas de compte, pas de publicité.",
+      "de": "Erste Version von Phototek für Android. Durchsuchen Sie die Fotos Ihres Phototek-Servers (NAS oder Computer) oder probieren Sie die Demo: Erinnerungen an Ihre Reisen, Personen, Karte, Alben und Suche nach Bildinhalt. Keine Cloud, kein Konto, keine Werbung."
     }
   }
 }
