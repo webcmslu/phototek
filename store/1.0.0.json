@@ -9,12 +9,12 @@
     "de": "Erste Version"
   },
   "builds": {
-    "iosBuild": 16,
-    "androidVersionCode": 1,
+    "iosBuild": 17,
+    "androidVersionCode": 2,
     "androidVersionName": "1.0.0"
   },
   "notes": [
-    "Submit a fresh build from main: iOS build 16 and Android versionCode 1 predate trips (“your last trip first”, 3d95a03). Android versionCode 1 (2026-11-28) also lacks every phone fix since: upload versionCode 2 or later.",
+    "Builds from main on 2026-12-03 (9981920): iOS build 17 uploaded to TestFlight, Android versionCode 2 built (.aab) for Play internal testing. Test both on a phone against the NAS and the demo, then submit these.",
     "What's New is unused on a first submission: it starts with 1.0.1.",
     "Demo server: https://demo-phototek.webcms.lu, “Try the demo” on the first screen. Check it answers on the day you submit.",
     "Privacy page: https://phototek.webcms.lu/privacy/ (English, French, German).",
