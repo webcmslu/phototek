@@ -99,7 +99,7 @@ before they show; no blurred copy behind upright photos; and lighter music
 blur and the full music, the CX stuttered, sound included.
 
 The home page's memories, trips and people take a NAS 7 to 15 s to work
-out on a large library (an Intel Celeron, 80,000 photos): the server keeps
+out on a large library: the server keeps
 them until the index changes, and works them out again after each scan
 (`Library::collections`).
 
