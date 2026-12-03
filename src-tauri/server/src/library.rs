@@ -6,14 +6,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
 use phototek_core::org::OrgPaths;
 use phototek_core::thumbs::ThumbCache;
-use phototek_core::{clip, db, faces, indexer, org, people, quality, similar, thumbs};
+use phototek_core::{clip, collections, db, faces, indexer, org, people, quality, similar, thumbs};
 
 /// What the libraries of the server share.
 pub struct Shared {
@@ -110,6 +110,18 @@ pub struct Library {
     /// The events the interface hears (as the desktop app's Tauri events),
     /// sent to every open `/api/events` stream: `(event name, payload)`.
     events: broadcast::Sender<(String, Value)>,
+    /// The home page's memories, trips and people, kept while the index is
+    /// unchanged: a NAS takes seconds to work them out on a large library.
+    collections: Mutex<Option<CachedCollections>>,
+}
+
+/// The index's files (size, modified), which any write changes.
+type IndexStamp = Vec<Option<(u64, SystemTime)>>;
+
+struct CachedCollections {
+    stamp: IndexStamp,
+    today: i64,
+    value: Arc<Value>,
 }
 
 impl Library {
@@ -140,6 +152,7 @@ impl Library {
             scanning: AtomicBool::new(false),
             wanted: AtomicBool::new(false),
             events: broadcast::channel(64).0,
+            collections: Mutex::new(None),
         };
         // Makes the index if there is none yet.
         library.index()?;
@@ -187,6 +200,38 @@ impl Library {
     /// Opens the index for a query.
     pub fn index(&self) -> Result<rusqlite::Connection, String> {
         db::open(&self.index_path()).map_err(|e| e.to_string())
+    }
+
+    /// The home page's collections for `today`, worked out again only when
+    /// the index (or its faces or search parts) changed since the last time.
+    pub fn collections(&self, today: i64) -> Result<Arc<Value>, String> {
+        let stamp = self.index_stamp();
+        if let Some(cached) = self.collections.lock().unwrap().as_ref() {
+            if cached.today == today && cached.stamp == stamp {
+                return Ok(cached.value.clone());
+            }
+        }
+        let found = collections::collections(&self.index()?, today).map_err(|e| e.to_string())?;
+        let value = Arc::new(serde_json::to_value(found).map_err(|e| e.to_string())?);
+        *self.collections.lock().unwrap() = Some(CachedCollections {
+            stamp,
+            today,
+            value: value.clone(),
+        });
+        Ok(value)
+    }
+
+    /// Each write to the index lands in one of these files (SQLite's write-
+    /// ahead log, then the database itself), changing its size or time.
+    fn index_stamp(&self) -> IndexStamp {
+        ["index.db", "faces.db", "content.db"]
+            .iter()
+            .flat_map(|name| [name.to_string(), format!("{name}-wal")])
+            .map(|name| {
+                let meta = std::fs::metadata(self.data_dir.join(name)).ok()?;
+                Some((meta.len(), meta.modified().ok()?))
+            })
+            .collect()
     }
 
     pub fn photo_count(&self) -> u64 {
@@ -328,6 +373,14 @@ impl Library {
             summary.updated,
             summary.removed
         );
+        // Worked out again now rather than when someone next opens the home
+        // page, for the day it was last asked for.
+        let today = self.collections.lock().unwrap().as_ref().map(|c| c.today);
+        if let Some(today) = today {
+            if let Err(e) = self.collections(today) {
+                eprintln!("Collections of {} failed: {e}", self.name);
+            }
+        }
         Ok(())
     }
 }
@@ -417,5 +470,30 @@ impl Drop for Permit<'_> {
     fn drop(&mut self) {
         *self.0.available.lock().unwrap() += 1;
         self.0.freed.notify_one();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collections_are_kept_until_the_index_changes() {
+        let photos = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let library = Library::for_test(photos.path(), data.path());
+        let first = library.collections(20_000).unwrap();
+        assert!(Arc::ptr_eq(&first, &library.collections(20_000).unwrap()));
+        // Another day is worked out again.
+        assert!(!Arc::ptr_eq(&first, &library.collections(20_001).unwrap()));
+        let again = library.collections(20_001).unwrap();
+        // So is a changed index.
+        std::thread::sleep(Duration::from_millis(20));
+        library
+            .index()
+            .unwrap()
+            .execute_batch("CREATE TABLE touched (x); DROP TABLE touched;")
+            .unwrap();
+        assert!(!Arc::ptr_eq(&again, &library.collections(20_001).unwrap()));
     }
 }

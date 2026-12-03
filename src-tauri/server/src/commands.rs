@@ -247,7 +247,7 @@ fn run(library: &Library, command: &str, args: Value) -> Result<Value, String> {
         }
         "collections" => {
             let a: TodayArgs = parse(args)?;
-            answer(collections::collections(&index()?, a.today).map_err(failed)?)
+            Ok((*library.collections(a.today)?).clone())
         }
         "describe_memory" => {
             #[derive(Deserialize)]

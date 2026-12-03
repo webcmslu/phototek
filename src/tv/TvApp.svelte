@@ -160,6 +160,7 @@
       <TvViewer bind:this={viewer} photos={screen.photos} total={screen.total} start={screen.index} />
     {:else if screen.kind === "memory"}
       <MemoryPlayer
+        light
         {libraryPath}
         memory={screen.memory}
         onclose={back}

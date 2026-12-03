@@ -138,17 +138,18 @@ export const randomStyle = (): MusicStyle =>
   Math.random() < 0.5 ? "pads" : "light";
 
 /** A reverb's echo: decaying noise. */
-function impulseFor(context: BaseAudioContext): AudioBuffer {
-  let impulse = impulses.get(context.sampleRate);
+function impulseFor(context: BaseAudioContext, seconds: number): AudioBuffer {
+  const key = context.sampleRate * seconds;
+  let impulse = impulses.get(key);
   if (!impulse) {
-    const length = context.sampleRate * 3;
+    const length = Math.round(context.sampleRate * seconds);
     impulse = context.createBuffer(2, length, context.sampleRate);
     for (let channel = 0; channel < 2; channel++) {
       const data = impulse.getChannelData(channel);
       for (let i = 0; i < length; i++)
         data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3;
     }
-    impulses.set(context.sampleRate, impulse);
+    impulses.set(key, impulse);
   }
   return impulse;
 }
@@ -159,9 +160,10 @@ function impulseFor(context: BaseAudioContext): AudioBuffer {
  * arpeggio, as on a soft piano. Each memory keeps its own chords (and
  * tempo), picked from its id. The music goes into `master` (silent until
  * its gain is raised to `volume`), through a limiter to the speakers;
- * `writeUntil` writes the notes up to a time.
+ * `writeUntil` writes the notes up to a time. `light` is for TVs, whose
+ * processors stutter under the full piece: a shorter echo, one voice per pad note.
  */
-function compose(context: BaseAudioContext, seed: string, style: MusicStyle) {
+function compose(context: BaseAudioContext, seed: string, style: MusicStyle, light = false) {
   // Background level: about half of full scale at its loudest, with a
   // limiter so that chords and bells together never crackle.
   const volume = style === "pads" ? PADS_VOLUME : LIGHT_VOLUME;
@@ -174,7 +176,7 @@ function compose(context: BaseAudioContext, seed: string, style: MusicStyle) {
   master.connect(limiter).connect(context.destination);
 
   const reverb = context.createConvolver();
-  reverb.buffer = impulseFor(context);
+  reverb.buffer = impulseFor(context, light ? 1.2 : 3);
   const wet = context.createGain();
   wet.gain.value = style === "pads" ? 0.6 : 0.45;
   reverb.connect(wet).connect(master);
@@ -269,7 +271,8 @@ function compose(context: BaseAudioContext, seed: string, style: MusicStyle) {
     const CHORD_S = 4.8;
     chord = (step, start) => {
       const notes = chords[step % chords.length];
-      pad(notes, start, CHORD_S, 0.05, [-6, 6]);
+      if (light) pad(notes, start, CHORD_S, 0.08, [0]);
+      else pad(notes, start, CHORD_S, 0.05, [-6, 6]);
       // A few notes of the chord, an octave up, as bells on random beats.
       for (let beat = 0; beat < 4; beat++) {
         if (Math.random() < 0.55) {
@@ -368,11 +371,12 @@ function compose(context: BaseAudioContext, seed: string, style: MusicStyle) {
 export function playMusic(
   seed: string,
   style: MusicStyle = randomStyle(),
+  light = false,
 ): { stop: () => void; setVolume: (on: boolean) => void } {
   unlockAudio();
   if (!shared) throw new Error("no sound");
   const context = shared;
-  const music = compose(context, seed, style);
+  const music = compose(context, seed, style, light);
   const { master, limiter, volume } = music;
   master.gain.linearRampToValueAtTime(volume, context.currentTime + 2.5);
   // Writes the music a little ahead.

@@ -36,8 +36,11 @@
     onshowall: () => void;
     /** Saves the memory as a video (not offered when absent, as on a TV). */
     onexport?: () => void;
+    /** Previews only and no blur, for TVs: their processors can't decode 20 MP
+     *  photos and blur full-screen copies while the music plays. */
+    light?: boolean;
   }
-  let { libraryPath, memory, onclose, onshowall, onexport }: Props = $props();
+  let { libraryPath, memory, onclose, onshowall, onexport, light = false }: Props = $props();
 
   const TITLE_MS = 4200;
   const SLIDE_MS = 4600;
@@ -86,6 +89,15 @@
       const full = uprightPhotoUrl(photo.fingerprint);
       const preview = thumbUrl(photo.fingerprint, "preview");
       const image = new Image();
+      if (light) {
+        // Decoded before it shows, so the move stays smooth.
+        image.src = preview;
+        image.decode().then(
+          () => resolve(preview),
+          () => resolve(preview),
+        );
+        return;
+      }
       const fallback = setTimeout(() => resolve(preview), LOAD_LIMIT_MS);
       image.onload = () => {
         clearTimeout(fallback);
@@ -145,7 +157,7 @@
   /** Starts the music; without sound (no audio device) the memory plays on silently. */
   function startMusic() {
     try {
-      music = playMusic(memory.id, memory.music);
+      music = playMusic(memory.id, memory.music, light);
     } catch {
       music = null;
     }
@@ -252,6 +264,7 @@
 <div
   class="player"
   class:idle={!controlsVisible}
+  class:light
   role="dialog"
   aria-modal="true"
   aria-label={title}
@@ -272,7 +285,7 @@
   {#each [leaving, shown] as layer, i (layer?.key ?? `none-${i}`)}
     {#if layer}
       <div class="layer" class:leaving={layer === leaving}>
-        {#if whole(layer.photo)}
+        {#if whole(layer.photo) && !light}
           <img class="backdrop" src={thumbUrl(layer.photo.fingerprint, "preview")} alt="" draggable="false" />
         {/if}
         {#if layer.photo.video}
@@ -442,6 +455,13 @@
     animation: none;
     filter: blur(24px) brightness(0.55);
     transform: scale(1.1);
+  }
+  .light .title-photo {
+    animation: none;
+  }
+  .light .end-card .title-photo {
+    filter: brightness(0.45);
+    transform: none;
   }
   @keyframes focus {
     from {

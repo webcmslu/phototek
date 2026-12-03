@@ -9,6 +9,7 @@
   import { errorText, t } from "../lib/i18n";
   import {
     DEMO_SERVER,
+    forgetServer,
     listFolders,
     logIn,
     rememberFolderToken,
@@ -61,7 +62,14 @@
   let password = $state("");
   let busy = $state(false);
   let error = $state<string | null>(null);
-  const servers = savedServers();
+  let servers = $state(savedServers());
+
+  /** Removes a saved server (a try, an old address) from the list. */
+  function forget(entry: Server) {
+    forgetServer(entry.url);
+    servers = savedServers();
+    setTimeout(focusFirst);
+  }
 
   async function connect(url: string, typedPassword: string | null, known?: Server) {
     busy = true;
@@ -131,9 +139,18 @@
 
   <div class="others">
     {#each servers as server (server.url)}
-      <button data-focus onclick={() => connect(server.url, null, server)} disabled={busy}>
-        {server.name ?? server.url}
-      </button>
+      <span class="saved">
+        <button data-focus onclick={() => connect(server.url, null, server)} disabled={busy}>
+          {server.name ?? server.url}
+        </button>
+        <button
+          data-focus
+          class="forget"
+          onclick={() => forget(server)}
+          disabled={busy}
+          aria-label={t("Remove {name} from recent libraries", { name: server.name ?? server.url })}
+        >×</button>
+      </span>
     {/each}
     {#if !servers.some((server) => server.url === DEMO_SERVER)}
       <button data-focus onclick={() => connect(DEMO_SERVER, "")} disabled={busy}>{t("Try the demo")}</button>
@@ -205,6 +222,22 @@
 
   .others > * {
     margin: 10px;
+  }
+
+  /* A saved server and its × to remove it, as one pill. */
+  .saved {
+    display: flex;
+  }
+
+  .saved > button:first-child {
+    border-radius: 14px 0 0 14px;
+  }
+
+  .forget {
+    margin-left: 2px;
+    padding: 16px 22px;
+    border-radius: 0 14px 14px 0;
+    color: var(--text-dim);
   }
 
   .error {
