@@ -29,3 +29,25 @@ Phototek on the TV connects to the Phototek server on your NAS or computer, at h
 
 No server yet? Choose "Try the demo" to see Phototek with sample photos. Install the server from https://phototek.webcms.lu
 ```
+
+## Description in French
+
+```
+Phototek affiche sur votre TV les photos et vidéos de votre propre photothèque, sans cloud et sans compte. Revivez vos souvenirs et vos voyages en musique, parcourez les jours récents, les personnes et les animaux, les albums, les favoris et les vidéos, et lancez un diaporama avec la touche lecture de la télécommande.
+
+Sur la TV, Phototek se connecte au serveur Phototek de votre NAS ou de votre ordinateur, chez vous : saisissez son adresse une fois, la TV la retient. Vos photos restent chez vous : rien n'est envoyé à personne.
+
+Pas encore de serveur ? Choisissez « Essayer la démo » pour découvrir Phototek avec des photos d'exemple. Installez le serveur depuis https://phototek.webcms.lu
+```
+
+## Description in German
+
+Formal ("Sie"), like the TV app's connect screen.
+
+```
+Phototek zeigt die Fotos und Videos Ihrer eigenen Mediathek auf Ihrem Fernseher, ohne Cloud und ohne Konto. Erleben Sie Ihre Rückblicke und Reisen mit Musik noch einmal, stöbern Sie in den letzten Tagen, Personen und Haustieren, Alben, Favoriten und Videos, und starten Sie eine Diashow mit der Wiedergabetaste der Fernbedienung.
+
+Auf dem Fernseher verbindet sich Phototek mit dem Phototek-Server auf Ihrem NAS oder Computer, bei Ihnen zu Hause: Geben Sie seine Adresse einmal ein, der Fernseher merkt sie sich. Ihre Fotos bleiben zu Hause: Nichts wird an irgendjemanden gesendet.
+
+Noch kein Server? Wählen Sie „Demo ausprobieren", um Phototek mit Beispielfotos kennenzulernen. Den Server installieren Sie über https://phototek.webcms.lu
+```
