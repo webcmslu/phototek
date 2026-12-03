@@ -447,6 +447,7 @@ const de: Record<string, string> = {
   "Import photos…": "Fotos importieren…",
   "Importing {done} of {total}…": "Importiere {done} von {total}…",
   "Into the folder": "In den Ordner",
+  "The year folders": "Die Jahresordner",
   "Looking for new photos…": "Suche nach neuen Fotos…",
   "Not a valid folder name.": "Ungültiger Ordnername.",
   "The library folder is read-only, so nothing can be imported into it.": "Der Mediatheksordner ist schreibgeschützt, daher kann nichts importiert werden.",

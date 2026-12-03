@@ -1639,7 +1639,8 @@ fn import_preview(
     .map_err(|e| e.to_string())
 }
 
-/// Copies the new photos and videos of `source` into `<library>/<folder>/<year>/<year>-<month>`.
+/// Copies the new photos and videos of `source` into `<library>/<folder>/<year>/<year>-<month>`
+/// (no folder: the library's own `<year>/<year>-<month>`).
 /// Reports `import-progress`. The caller then checks the library for new files.
 #[tauri::command(async)]
 fn import_files(

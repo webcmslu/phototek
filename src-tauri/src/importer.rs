@@ -5,6 +5,9 @@
 //! <library>/<folder>/<year>/<year>-<month>/IMG_1234.HEIC
 //! ```
 //!
+//! or, with no folder, straight into the library's own year folders
+//! (`<library>/<year>/<year>-<month>/`), next to the ones already there.
+//!
 //! - **Only what is new** is copied: a file whose content is already in the
 //!   library, or was imported before (even if since moved or deleted), is
 //!   skipped. Imports are remembered per computer in
@@ -361,6 +364,9 @@ pub struct Preview {
     /// The day numbers (days since 1970) of the oldest and newest new file.
     pub first_day: Option<i64>,
     pub last_day: Option<i64>,
+    /// The library is sorted by year at its top (`2024/`, `2025/`…): the new
+    /// photos are best put straight into those folders.
+    pub year_folders: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -801,6 +807,7 @@ pub fn preview(
         unreadable_reason: survey.unreadable.first().map(|(_, why)| why.clone()),
         first_day: survey.days.iter().min().copied(),
         last_day: survey.days.iter().max().copied(),
+        year_folders: has_year_folders(library),
     };
     *LAST_SURVEY.lock().unwrap() = Some((
         source.to_string(),
@@ -811,8 +818,24 @@ pub fn preview(
     Ok(preview)
 }
 
-/// Copies what is new on `source` into `<library>/<folder>/<year>/<year>-<month>`:
-/// everything, or only the tiles whose `group` is in `selection`.
+/// True if the library has a year folder (`2024`) at its top.
+fn has_year_folders(library: &Path) -> bool {
+    fs::read_dir(library).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.len() == 4
+                && name
+                    .parse::<u32>()
+                    .is_ok_and(|year| (1900..=2100).contains(&year))
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        })
+    })
+}
+
+/// Copies what is new on `source` into `<library>/<folder>/<year>/<year>-<month>`
+/// (`<library>/<year>/<year>-<month>` if `folder` is empty): everything, or
+/// only the tiles whose `group` is in `selection`.
 /// Returns what was done; the caller then scans the library for the new files.
 #[allow(clippy::too_many_arguments)]
 pub fn import(
@@ -827,8 +850,14 @@ pub fn import(
     on_read: impl Fn(usize, usize),
     on_progress: impl Fn(Progress),
 ) -> io::Result<Summary> {
-    let folder = clean_folder_name(folder)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Not a valid folder name."))?;
+    // No folder: straight into the library's year folders.
+    let base = if folder.trim().is_empty() {
+        library.to_path_buf()
+    } else {
+        library.join(clean_folder_name(folder).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "Not a valid folder name.")
+        })?)
+    };
     let recent =
         LAST_SURVEY
             .lock()
@@ -894,7 +923,7 @@ pub fn import(
             break;
         }
         let (dir, suffix) = stems.entry(item.group).or_insert_with(|| {
-            let dir = library.join(&folder).join(&item.month);
+            let dir = base.join(&item.month);
             let places: Vec<(PathBuf, &str)> = by_group[&item.group]
                 .iter()
                 .map(|i| (i.place(raw_files), i.name.as_str()))
@@ -1570,6 +1599,56 @@ mod tests {
         // Connected again: nothing new.
         let again = preview(&card, &library, &conn, |_, _| {}).unwrap();
         assert_eq!((again.new, again.already), (0, 3));
+    }
+
+    #[test]
+    fn with_no_folder_imports_into_the_year_folders() {
+        let _serial = serial();
+        let dir = tempfile::tempdir().unwrap();
+        let card = card(dir.path()).to_string_lossy().into_owned();
+        let library = dir.path().join("library");
+        fs::create_dir_all(&library).unwrap();
+        let conn = index(dir.path());
+        assert!(
+            !preview(&card, &library, &conn, |_, _| {})
+                .unwrap()
+                .year_folders
+        );
+        fs::create_dir_all(library.join("2024/2024-05 Montpellier")).unwrap();
+        assert!(
+            preview(&card, &library, &conn, |_, _| {})
+                .unwrap()
+                .year_folders
+        );
+
+        let summary = import(
+            &card,
+            &library,
+            &conn,
+            "  ",
+            None,
+            RawFiles::Beside,
+            "dev1",
+            &AtomicBool::new(false),
+            |_, _| {},
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            (summary.imported, summary.failed.len()),
+            (3, 0),
+            "{summary:?}"
+        );
+        let modified = fs::metadata(Path::new(&card).join("DCIM/100APPLE/IMG_0002.JPG"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let date = DateTime::<chrono::Local>::from(modified);
+        let month = format!("{0}/{0}-{1:02}", date.year(), date.month());
+        assert_eq!(
+            fs::read(library.join(&month).join("IMG_0002.JPG")).unwrap(),
+            b"photo two"
+        );
     }
 
     #[test]

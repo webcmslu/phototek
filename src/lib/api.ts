@@ -173,6 +173,8 @@ export interface ImportPreview {
   /** Day numbers of the oldest and newest new file. */
   firstDay: number | null;
   lastDay: number | null;
+  /** The library is sorted by year at its top: imports go straight there. */
+  yearFolders: boolean;
 }
 
 export interface ImportSummary {

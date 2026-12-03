@@ -1,6 +1,8 @@
 <!--
   Imports the new photos and videos of a memory card, camera or folder into
-  the library: <folder>/<year>/<year>-<month>. Each copy is checked; the
+  the library: <folder>/<year>/<year>-<month>, or with no folder straight into
+  the library's year folders (the default where it has some). Each copy is
+  checked; the
   device is only read, so the photos can be deleted there afterwards.
 -->
 <script lang="ts">
@@ -109,11 +111,12 @@
 
   /** The folder each source was last imported into, by name. */
   const folderKey = (name: string) => `photolib.importFolder.${name}`;
-  function rememberedFolder(name: string): string {
+  /** Last folder used for this source ("" for the library's year folders), if any. */
+  function rememberedFolder(name: string): string | null {
     try {
-      return localStorage.getItem(folderKey(name)) ?? name;
+      return localStorage.getItem(folderKey(name));
     } catch {
-      return name;
+      return null;
     }
   }
 
@@ -137,7 +140,6 @@
     source = chosen;
     pickedFolder = picked;
     freeing = null;
-    folder = rememberedFolder(chosen.name);
     try {
       const saved = localStorage.getItem(rawKey(chosen.name));
       rawFiles = saved === "subfolder" || saved === "skip" ? saved : "beside";
@@ -154,6 +156,15 @@
     }
     try {
       preview = await importPreview(libraryPath, chosen.path);
+      // A library sorted by year at its top: straight into those folders,
+      // unless another folder was typed for this source before.
+      const remembered = rememberedFolder(chosen.name);
+      folder =
+        remembered !== null && (remembered !== chosen.name || !preview.yearFolders)
+          ? remembered
+          : preview.yearFolders
+            ? ""
+            : chosen.name;
       selected.clear();
       noThumb.clear();
       anchor = null;
@@ -178,7 +189,7 @@
   }
 
   async function start() {
-    if (!source || !preview || !folder.trim() || selected.size === 0) return;
+    if (!source || !preview || selected.size === 0) return;
     error = null;
     try {
       localStorage.setItem(folderKey(source.name), folder.trim());
@@ -487,8 +498,8 @@
         {#if preview.new > 0}
           <label class="folder">
             <span class="label">{t("Into the folder")}</span>
-            <input type="text" bind:value={folder} spellcheck="false" />
-            <span class="note">{`${folder.trim() || "…"}/${exampleMonth}/`}</span>
+            <input type="text" bind:value={folder} spellcheck="false" placeholder={t("The year folders")} />
+            <span class="note">{`${folder.trim() ? `${folder.trim()}/` : ""}${exampleMonth}/`}</span>
           </label>
           {#if hasRaw}
             <label class="folder">
@@ -506,7 +517,7 @@
           <span class="error" role="alert">{error}</span>
         {/if}
         <button class="secondary" onclick={onclose}>{t("Cancel")}</button>
-        <button class="primary" onclick={start} disabled={selected.size === 0 || !folder.trim()}>
+        <button class="primary" onclick={start} disabled={selected.size === 0}>
           {selected.size === 0
             ? t("Import")
             : selectedRaw
