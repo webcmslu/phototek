@@ -30,6 +30,7 @@
     type RawFiles,
   } from "./api";
   import { formatBytes, formatDateTime, formatDayRange } from "./format";
+  import { DEFAULT_LAYOUT, LAYOUT_PRESETS, layoutPath, slotKey } from "./importLayout";
   import { errorText, t, tn } from "./i18n";
 
   interface Props {
@@ -75,10 +76,24 @@
   let rawFiles = $state<RawFiles>("beside");
   const rawKey = (name: string) => `photolib.importRaw.${name}`;
   const hasRaw = $derived(!!preview?.tiles.some((tile) => tile.raw && selectable(tile)));
-  /** The months the selection goes to ("<year>/<year>-<month>"), newest first. */
-  const months = $derived([...new Set(selectedTiles.map((tile) => tile.month))]);
-  /** A label typed for some months: "2026-11 Marbella". */
+  /** How the library's folders are laid out ({YYYY}, {MM}, {DD}, {label}); kept by the library. */
+  let layout = $state(DEFAULT_LAYOUT);
+  /** A pattern of one's own is being typed. */
+  let customLayout = $state(false);
+  /** The days, months or years the selection goes to, newest first: each can have a label. */
+  const slots = $derived([...new Set(selectedTiles.map((tile) => slotKey(layout, tile.taken)))]);
+  /** A label typed for some of them: "2026-11" → "Marbella". */
   let labels = $state<Record<string, string>>({});
+  /** A date to show the layouts with: the newest selected photo's, else today's. */
+  const sampleTaken = $derived(
+    selectedTiles.find((tile) => tile.taken !== null)?.taken ?? Date.now() - new Date().getTimezoneOffset() * 60_000,
+  );
+  /** Where the newest selected photo goes, as an example. */
+  const examplePath = $derived(
+    (folder.trim() ? `${folder.trim()}/` : "") +
+      layoutPath(layout, sampleTaken, labels[slotKey(layout, sampleTaken)] ?? "") +
+      "/",
+  );
   const selectedBytes = $derived(
     selectedTiles.reduce((sum, tile) => sum + tile.bytes - (rawFiles === "skip" ? tile.rawBytes : 0), 0),
   );
@@ -127,8 +142,6 @@
     }
   }
 
-  const now = new Date();
-  const exampleMonth = `${now.getFullYear()}/${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
   onMount(() => {
     if (initial) choose(initial);
@@ -164,6 +177,8 @@
     }
     try {
       preview = await importPreview(libraryPath, chosen.path);
+      layout = preview.layout || DEFAULT_LAYOUT;
+      customLayout = !LAYOUT_PRESETS.includes(layout);
       // A library sorted by year at its top: straight into those folders,
       // unless another folder was typed for this source before.
       const remembered = rememberedFolder(chosen.name);
@@ -209,9 +224,9 @@
     progress = { done: 0, total: selectedTiles.length, bytes: 0, totalBytes: selectedBytes };
     try {
       const named = Object.fromEntries(
-        months.map((month) => [month, (labels[month] ?? "").trim()]).filter(([, label]) => label),
+        slots.map((slot) => [slot, (labels[slot] ?? "").trim()]).filter(([, label]) => label),
       );
-      summary = await importFiles(libraryPath, source.path, folder.trim(), [...selected], rawFiles, named);
+      summary = await importFiles(libraryPath, source.path, folder.trim(), [...selected], rawFiles, layout, named);
       if (summary.imported > 0) onimported();
     } catch (e) {
       error = errorText(e);
@@ -503,22 +518,54 @@
       {#if preview.tiles.length === 0 && source.path.startsWith("camera:")}
         <p class="note empty">{t("If the phone has photos, unlock it, wait a moment and try again.")}</p>
       {/if}
-      {#if preview.new > 0 && months.length > 0}
+      {#if preview.new > 0 && slots.length > 0}
         <div class="labels">
-          <span class="label">{t("Folder labels (optional)")}</span>
-          <div class="label-rows">
-            {#each months as month (month)}
-              <label class="label-row">
-                <span>{month.split("/").pop()}</span>
+          <div class="layout">
+            <label class="folder">
+              <span class="label">{t("Folders")}</span>
+              <select
+                value={customLayout ? "custom" : layout}
+                onchange={(event) => {
+                  const value = event.currentTarget.value;
+                  customLayout = value === "custom";
+                  if (!customLayout) layout = value;
+                }}
+              >
+                {#each LAYOUT_PRESETS as preset (preset)}
+                  <option value={preset}>{layoutPath(preset, sampleTaken, t("Label"))}</option>
+                {/each}
+                <option value="custom">{t("Custom…")}</option>
+              </select>
+            </label>
+            {#if customLayout}
+              <label class="folder">
                 <input
                   type="text"
                   spellcheck="false"
-                  placeholder={t("Trip, event…")}
-                  bind:value={() => labels[month] ?? "", (text) => (labels[month] = text)}
+                  bind:value={() => layout, (text) => (layout = text.trim() ? text : DEFAULT_LAYOUT)}
+                  aria-label={t("Custom folders")}
                 />
               </label>
-            {/each}
+              <span class="note">{t("{YYYY} year, {MM} month, {DD} day, {label} the label; / for a subfolder")}</span>
+            {/if}
+            <span class="note">→ {examplePath}</span>
           </div>
+          {#if layout.includes("{label}")}
+            <span class="label">{t("Folder labels (optional)")}</span>
+            <div class="label-rows">
+              {#each slots as slot (slot)}
+                <label class="label-row">
+                  <span>{slot}</span>
+                  <input
+                    type="text"
+                    spellcheck="false"
+                    placeholder={t("Trip, event…")}
+                    bind:value={() => labels[slot] ?? "", (text) => (labels[slot] = text)}
+                  />
+                </label>
+              {/each}
+            </div>
+          {/if}
         </div>
       {/if}
       <footer class="split">
@@ -529,7 +576,6 @@
           <label class="folder">
             <span class="label">{t("Into the folder")}</span>
             <input type="text" bind:value={folder} spellcheck="false" placeholder={t("The year folders")} />
-            <span class="note">{`${folder.trim() ? `${folder.trim()}/` : ""}${exampleMonth}/`}</span>
           </label>
           {#if hasRaw}
             <label class="folder">
@@ -887,6 +933,24 @@
     display: grid;
     gap: 6px;
     padding: 10px 20px 0;
+  }
+
+  .layout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  .layout .folder {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+
+  .layout input {
+    min-width: 260px;
   }
 
   .label-rows {

@@ -7,6 +7,9 @@
 //!
 //! or, with no folder, straight into the library's own year folders
 //! (`<library>/<year>/<year>-<month>/`), next to the ones already there.
+//! That `<year>/<year>-<month>` is the default **layout**; each library can
+//! have its own (see [`layout_path`]), kept in `.phototek/import-layout` so
+//! that every computer importing into it sorts the same way.
 //!
 //! - **Only what is new** is copied: a file whose content is already in the
 //!   library, or was imported before (even if since moved or deleted), is
@@ -295,8 +298,8 @@ struct Item {
     /// Remembers a file of a device without reading it again (see [`camera_key`]).
     key: Option<String>,
     modified: Option<i64>,
-    /// The folder of the library it goes to: `<year>/<year>-<month>`.
-    month: String,
+    /// When it was taken (wall-clock ms), which places it in the layout.
+    taken: Option<i64>,
     /// Files with the same group number keep a common name stem.
     group: usize,
     /// A camera RAW file.
@@ -343,8 +346,6 @@ pub struct Tile {
     pub unreadable: bool,
     /// The file whose thumbnail stands for it (see [`thumbnail`]).
     pub thumb: usize,
-    /// The library folder it goes to: `<year>/<year>-<month>`, before any label.
-    pub month: String,
 }
 
 /// What an import would do.
@@ -369,6 +370,8 @@ pub struct Preview {
     /// The library is sorted by year at its top (`2024/`, `2025/`…): the new
     /// photos are best put straight into those folders.
     pub year_folders: bool,
+    /// The library's folder layout (see [`layout_path`]).
+    pub layout: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -612,10 +615,6 @@ fn survey(
             .find(|(_, entry)| kind(entry) == Some(metadata::Kind::Image))
             .or_else(|| files.iter().find(|(_, entry)| !entry.is_video))
             .unwrap_or(&files[0]);
-        let date = taken
-            .and_then(DateTime::from_timestamp_millis)
-            .unwrap_or_default();
-        let month = format!("{0}/{0}-{1:02}", date.year(), date.month());
         let mut tile = Tile {
             group,
             name: main.1.name.clone(),
@@ -630,7 +629,6 @@ fn survey(
             already: false,
             unreadable: false,
             thumb: main.0,
-            month: month.clone(),
         };
         let (mut new_files, mut unreadable_files) = (0, 0);
         for (_, entry) in files {
@@ -705,7 +703,7 @@ fn survey(
                 fingerprint,
                 key,
                 modified: entry.modified,
-                month: month.clone(),
+                taken,
                 group,
                 raw,
             });
@@ -811,6 +809,7 @@ pub fn preview(
         first_day: survey.days.iter().min().copied(),
         last_day: survey.days.iter().max().copied(),
         year_folders: has_year_folders(library),
+        layout: stored_layout(library),
     };
     *LAST_SURVEY.lock().unwrap() = Some((
         source.to_string(),
@@ -819,6 +818,81 @@ pub fn preview(
         survey,
     ));
     Ok(preview)
+}
+
+/// The layout of a library that never chose one: `2026/2026-11 Marbella`.
+pub const DEFAULT_LAYOUT: &str = "{YYYY}/{YYYY}-{MM} {label}";
+
+fn layout_file(library: &Path) -> PathBuf {
+    phototek_core::org::library_dir(library).join("import-layout")
+}
+
+/// The library's layout, else [`DEFAULT_LAYOUT`].
+pub fn stored_layout(library: &Path) -> String {
+    fs::read_to_string(layout_file(library))
+        .ok()
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| DEFAULT_LAYOUT.to_owned())
+}
+
+fn save_layout(library: &Path, layout: &str) -> io::Result<()> {
+    let file = layout_file(library);
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(file, format!("{layout}\n"))
+}
+
+/// The date a photo is placed by: when it was taken, in wall-clock time.
+fn layout_date(taken: Option<i64>) -> chrono::NaiveDateTime {
+    taken
+        .and_then(DateTime::from_timestamp_millis)
+        .unwrap_or_default()
+        .naive_utc()
+}
+
+/// What a layout's labels are given by: the day ("2026-11-04") if it sorts by
+/// day, else the month ("2026-11"), else the year.
+pub fn slot_key(layout: &str, taken: Option<i64>) -> String {
+    let date = layout_date(taken);
+    if layout.contains("{DD}") {
+        date.format("%Y-%m-%d").to_string()
+    } else if layout.contains("{MM}") {
+        date.format("%Y-%m").to_string()
+    } else {
+        date.format("%Y").to_string()
+    }
+}
+
+/// Where a photo goes in the library, from a layout: a pattern of folders
+/// where `{YYYY}`, `{MM}` and `{DD}` are the date it was taken and `{label}`
+/// what was typed for it. With no label, what would be left around it (a
+/// space, a dash) goes, and so does a folder that is left empty:
+///
+/// - `{YYYY}/{YYYY}-{MM} {label}` → `2026/2026-11 Marbella`, or `2026/2026-11`
+/// - `{YYYY}/{MM}/{DD}/{label}` → `2026/11/04/Marbella`, or `2026/11/04`
+pub fn layout_path(layout: &str, taken: Option<i64>, label: &str) -> PathBuf {
+    let date = layout_date(taken);
+    let text = layout
+        .replace("{YYYY}", &format!("{:04}", date.year()))
+        .replace("{MM}", &format!("{:02}", date.month()))
+        .replace("{DD}", &format!("{:02}", date.day()))
+        // A label is one folder name, even with a slash in it.
+        .replace("{label}", &label.trim().replace(['/', '\\'], "-"));
+    let mut path = PathBuf::new();
+    for part in text.split(['/', '\\']) {
+        let words: Vec<&str> = part.split_whitespace().collect();
+        let part = words.join(" ");
+        let part = part.trim_matches(|c: char| c == '-' || c == '_' || c.is_whitespace());
+        if let Some(name) = clean_folder_name(part) {
+            path.push(name);
+        }
+    }
+    if path.as_os_str().is_empty() {
+        path.push(format!("{:04}", date.year()));
+    }
+    path
 }
 
 /// True if the library has a year folder (`2024`) at its top.
@@ -838,8 +912,9 @@ fn has_year_folders(library: &Path) -> bool {
 
 /// Copies what is new on `source` into `<library>/<folder>/<year>/<year>-<month>`
 /// (`<library>/<year>/<year>-<month>` if `folder` is empty): everything, or
-/// only the tiles whose `group` is in `selection`. `labels` names some months'
-/// folders: `2026/2026-11` with "Marbella" is `2026/2026-11 Marbella`.
+/// only the tiles whose `group` is in `selection`, sorted by `layout` (empty:
+/// [`DEFAULT_LAYOUT`]), which the library keeps for next time. `labels` names
+/// the folders, by [`slot_key`]: "2026-11" → "Marbella" for `2026/2026-11 Marbella`.
 /// Returns what was done; the caller then scans the library for the new files.
 #[allow(clippy::too_many_arguments)]
 pub fn import(
@@ -848,6 +923,7 @@ pub fn import(
     conn: &Connection,
     folder: &str,
     selection: Option<&HashSet<usize>>,
+    layout: &str,
     labels: &HashMap<String, String>,
     raw_files: RawFiles,
     device: &str,
@@ -877,6 +953,14 @@ pub fn import(
     };
     if let Some(selection) = selection {
         survey.new.retain(|item| selection.contains(&item.group));
+    }
+    let layout = if layout.trim().is_empty() {
+        DEFAULT_LAYOUT
+    } else {
+        layout.trim()
+    };
+    if layout != stored_layout(library) {
+        save_layout(library, layout)?;
     }
     let mut history = History::open(library, device)?;
     if raw_files == RawFiles::Skip {
@@ -928,13 +1012,10 @@ pub fn import(
             break;
         }
         let (dir, suffix) = stems.entry(item.group).or_insert_with(|| {
-            let dir = match labels
-                .get(&item.month)
-                .and_then(|label| clean_folder_name(label))
-            {
-                Some(label) => base.join(format!("{} {label}", item.month)),
-                None => base.join(&item.month),
-            };
+            let label = labels
+                .get(&slot_key(layout, item.taken))
+                .map_or("", String::as_str);
+            let dir = base.join(layout_path(layout, item.taken, label));
             let places: Vec<(PathBuf, &str)> = by_group[&item.group]
                 .iter()
                 .map(|i| (i.place(raw_files), i.name.as_str()))
@@ -1578,6 +1659,7 @@ mod tests {
             &conn,
             "Card",
             None,
+            "",
             &HashMap::new(),
             RawFiles::Beside,
             "dev1",
@@ -1630,7 +1712,10 @@ mod tests {
         let shown = preview(&card, &library, &conn, |_, _| {}).unwrap();
         assert!(shown.year_folders);
         // All three files are of the same day: one month, labelled.
-        let labels = HashMap::from([(shown.tiles[0].month.clone(), " Marbella ".to_owned())]);
+        let labels = HashMap::from([(
+            slot_key(DEFAULT_LAYOUT, shown.tiles[0].taken),
+            " Marbella ".to_owned(),
+        )]);
 
         let summary = import(
             &card,
@@ -1638,6 +1723,7 @@ mod tests {
             &conn,
             "  ",
             None,
+            "",
             &labels,
             RawFiles::Beside,
             "dev1",
@@ -1664,6 +1750,40 @@ mod tests {
     }
 
     #[test]
+    fn layouts_place_by_date_and_label() {
+        // 2026-11-04 15:00, wall-clock.
+        let taken = Some(1_793_804_400_000);
+        let path = |layout, label| layout_path(layout, taken, label);
+        assert_eq!(
+            path(DEFAULT_LAYOUT, "Marbella"),
+            Path::new("2026/2026-11 Marbella")
+        );
+        assert_eq!(path(DEFAULT_LAYOUT, "  "), Path::new("2026/2026-11"));
+        assert_eq!(
+            path("{YYYY}/{MM}/{DD}/{label}", ""),
+            Path::new("2026/11/04")
+        );
+        assert_eq!(
+            path("{YYYY}/{MM}/{DD}/{label}", "Foot"),
+            Path::new("2026/11/04/Foot")
+        );
+        assert_eq!(
+            path("{YYYY}-{MM}-{DD} - {label}", ""),
+            Path::new("2026-11-04")
+        );
+        assert_eq!(
+            path("{YYYY}/{YYYY}-{MM}-{DD}_{label}", "a/b"),
+            Path::new("2026/2026-11-04_a-b")
+        );
+        // Nothing can climb out of the library, and something is always left.
+        assert_eq!(path("../{label}", ".."), Path::new("2026"));
+        assert_eq!(path("{label}", ""), Path::new("2026"));
+        assert_eq!(slot_key(DEFAULT_LAYOUT, taken), "2026-11");
+        assert_eq!(slot_key("{YYYY}/{MM}/{DD}", taken), "2026-11-04");
+        assert_eq!(slot_key("{YYYY} {label}", taken), "2026");
+    }
+
+    #[test]
     fn imports_only_the_selected_tiles() {
         let _serial = serial();
         let dir = tempfile::tempdir().unwrap();
@@ -1681,6 +1801,7 @@ mod tests {
             &conn,
             "Card",
             Some(&selection),
+            "",
             &HashMap::new(),
             RawFiles::Beside,
             "dev1",
@@ -1722,6 +1843,7 @@ mod tests {
                 &conn,
                 "Card",
                 None,
+                "",
                 &HashMap::new(),
                 choice,
                 "dev1",
@@ -1768,6 +1890,7 @@ mod tests {
             &conn,
             "Card",
             None,
+            "",
             &HashMap::new(),
             RawFiles::Beside,
             "dev1",

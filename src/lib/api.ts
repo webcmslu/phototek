@@ -158,8 +158,6 @@ export interface ImportTile {
   unreadable: boolean;
   /** For the thumbnail: importthumb://localhost/<generation>/<thumb>. */
   thumb: number;
-  /** The library folder it goes to: "<year>/<year>-<month>", before any label. */
-  month: string;
 }
 
 export interface ImportPreview {
@@ -177,6 +175,8 @@ export interface ImportPreview {
   lastDay: number | null;
   /** The library is sorted by year at its top: imports go straight there. */
   yearFolders: boolean;
+  /** The library's folder layout (see importLayout.ts). */
+  layout: string;
 }
 
 export interface ImportSummary {
@@ -215,10 +215,12 @@ export function importFiles(
   folder: string,
   groups: number[] | null = null,
   rawFiles: RawFiles = "beside",
-  /** Names for some months' folders, by `ImportTile.month`. */
+  /** The folder layout, kept by the library for next time ("" for the library's own). */
+  layout = "",
+  /** Labels for the folders, by slotKey (importLayout.ts). */
   labels: Record<string, string> = {},
 ): Promise<ImportSummary> {
-  return invoke("import_files", { path, source, folder, groups, rawFiles, labels });
+  return invoke("import_files", { path, source, folder, groups, rawFiles, layout, labels });
 }
 
 /** What freeing up space on a device would delete (from the last preview). */
