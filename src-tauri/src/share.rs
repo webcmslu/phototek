@@ -24,6 +24,7 @@ pub const MAX: usize = 200;
 /// Where the button that asked is, in the page's pixels: the menu shows next
 /// to it (macOS, iPad).
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[cfg_attr(any(windows, target_os = "linux"), allow(dead_code))]
 pub struct Anchor {
     pub x: f64,
     pub y: f64,
