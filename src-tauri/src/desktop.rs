@@ -1643,12 +1643,14 @@ fn import_preview(
 /// (no folder: the library's own `<year>/<year>-<month>`).
 /// Reports `import-progress`. The caller then checks the library for new files.
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 fn import_files(
     app: AppHandle,
     path: String,
     source: String,
     folder: String,
     groups: Option<Vec<usize>>,
+    labels: Option<std::collections::HashMap<String, String>>,
     raw_files: Option<importer::RawFiles>,
     state: State<'_, AppState>,
 ) -> Result<importer::Summary, String> {
@@ -1666,6 +1668,7 @@ fn import_files(
         &conn,
         &folder,
         selection.as_ref(),
+        &labels.unwrap_or_default(),
         raw_files.unwrap_or_default(),
         &state.device,
         &state.job_cancel,

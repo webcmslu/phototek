@@ -448,6 +448,8 @@ const fr: Record<string, string> = {
   "Importing {done} of {total}…": "Importation de {done} sur {total}…",
   "Into the folder": "Dans le dossier",
   "The year folders": "Les dossiers par année",
+  "Folder labels (optional)": "Nom des dossiers (facultatif)",
+  "Trip, event…": "Voyage, événement…",
   "Looking for new photos…": "Recherche de nouvelles photos…",
   "Not a valid folder name.": "Nom de dossier non valide.",
   "The library folder is read-only, so nothing can be imported into it.": "Le dossier de la bibliothèque est en lecture seule, rien ne peut donc y être importé.",

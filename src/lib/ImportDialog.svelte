@@ -75,6 +75,10 @@
   let rawFiles = $state<RawFiles>("beside");
   const rawKey = (name: string) => `photolib.importRaw.${name}`;
   const hasRaw = $derived(!!preview?.tiles.some((tile) => tile.raw && selectable(tile)));
+  /** The months the selection goes to ("<year>/<year>-<month>"), newest first. */
+  const months = $derived([...new Set(selectedTiles.map((tile) => tile.month))]);
+  /** A label typed for some months: "2026-11 Marbella". */
+  let labels = $state<Record<string, string>>({});
   const selectedBytes = $derived(
     selectedTiles.reduce((sum, tile) => sum + tile.bytes - (rawFiles === "skip" ? tile.rawBytes : 0), 0),
   );
@@ -150,6 +154,7 @@
       rawFiles = "beside";
     }
     preview = null;
+    labels = {};
     error = null;
     surveyed = null;
     needsTrust = chosen.restricted;
@@ -203,7 +208,10 @@
     tookAll = preview.tiles.every((tile) => !selectable(tile) || selected.has(tile.group));
     progress = { done: 0, total: selectedTiles.length, bytes: 0, totalBytes: selectedBytes };
     try {
-      summary = await importFiles(libraryPath, source.path, folder.trim(), [...selected], rawFiles);
+      const named = Object.fromEntries(
+        months.map((month) => [month, (labels[month] ?? "").trim()]).filter(([, label]) => label),
+      );
+      summary = await importFiles(libraryPath, source.path, folder.trim(), [...selected], rawFiles, named);
       if (summary.imported > 0) onimported();
     } catch (e) {
       error = errorText(e);
@@ -494,6 +502,24 @@
       </div>
       {#if preview.tiles.length === 0 && source.path.startsWith("camera:")}
         <p class="note empty">{t("If the phone has photos, unlock it, wait a moment and try again.")}</p>
+      {/if}
+      {#if preview.new > 0 && months.length > 0}
+        <div class="labels">
+          <span class="label">{t("Folder labels (optional)")}</span>
+          <div class="label-rows">
+            {#each months as month (month)}
+              <label class="label-row">
+                <span>{month.split("/").pop()}</span>
+                <input
+                  type="text"
+                  spellcheck="false"
+                  placeholder={t("Trip, event…")}
+                  bind:value={() => labels[month] ?? "", (text) => (labels[month] = text)}
+                />
+              </label>
+            {/each}
+          </div>
+        </div>
       {/if}
       <footer class="split">
         {#if preview.tiles.length === 0}
@@ -855,6 +881,42 @@
     align-items: center;
     gap: 8px;
     margin: 0;
+  }
+
+  .labels {
+    display: grid;
+    gap: 6px;
+    padding: 10px 20px 0;
+  }
+
+  .label-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 6px 16px;
+    max-height: 132px;
+    overflow-y: auto;
+  }
+
+  .label-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .label-row span {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-dim);
+  }
+
+  .label-row input {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
   }
 
   footer.split .error {

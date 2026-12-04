@@ -343,6 +343,8 @@ pub struct Tile {
     pub unreadable: bool,
     /// The file whose thumbnail stands for it (see [`thumbnail`]).
     pub thumb: usize,
+    /// The library folder it goes to: `<year>/<year>-<month>`, before any label.
+    pub month: String,
 }
 
 /// What an import would do.
@@ -610,6 +612,10 @@ fn survey(
             .find(|(_, entry)| kind(entry) == Some(metadata::Kind::Image))
             .or_else(|| files.iter().find(|(_, entry)| !entry.is_video))
             .unwrap_or(&files[0]);
+        let date = taken
+            .and_then(DateTime::from_timestamp_millis)
+            .unwrap_or_default();
+        let month = format!("{0}/{0}-{1:02}", date.year(), date.month());
         let mut tile = Tile {
             group,
             name: main.1.name.clone(),
@@ -624,12 +630,9 @@ fn survey(
             already: false,
             unreadable: false,
             thumb: main.0,
+            month: month.clone(),
         };
         let (mut new_files, mut unreadable_files) = (0, 0);
-        let date = taken
-            .and_then(DateTime::from_timestamp_millis)
-            .unwrap_or_default();
-        let month = format!("{0}/{0}-{1:02}", date.year(), date.month());
         for (_, entry) in files {
             done += 1;
             if last_report.elapsed() >= PROGRESS_INTERVAL {
@@ -835,7 +838,8 @@ fn has_year_folders(library: &Path) -> bool {
 
 /// Copies what is new on `source` into `<library>/<folder>/<year>/<year>-<month>`
 /// (`<library>/<year>/<year>-<month>` if `folder` is empty): everything, or
-/// only the tiles whose `group` is in `selection`.
+/// only the tiles whose `group` is in `selection`. `labels` names some months'
+/// folders: `2026/2026-11` with "Marbella" is `2026/2026-11 Marbella`.
 /// Returns what was done; the caller then scans the library for the new files.
 #[allow(clippy::too_many_arguments)]
 pub fn import(
@@ -844,6 +848,7 @@ pub fn import(
     conn: &Connection,
     folder: &str,
     selection: Option<&HashSet<usize>>,
+    labels: &HashMap<String, String>,
     raw_files: RawFiles,
     device: &str,
     cancel: &AtomicBool,
@@ -923,7 +928,13 @@ pub fn import(
             break;
         }
         let (dir, suffix) = stems.entry(item.group).or_insert_with(|| {
-            let dir = base.join(&item.month);
+            let dir = match labels
+                .get(&item.month)
+                .and_then(|label| clean_folder_name(label))
+            {
+                Some(label) => base.join(format!("{} {label}", item.month)),
+                None => base.join(&item.month),
+            };
             let places: Vec<(PathBuf, &str)> = by_group[&item.group]
                 .iter()
                 .map(|i| (i.place(raw_files), i.name.as_str()))
@@ -1567,6 +1578,7 @@ mod tests {
             &conn,
             "Card",
             None,
+            &HashMap::new(),
             RawFiles::Beside,
             "dev1",
             &cancel,
@@ -1615,11 +1627,10 @@ mod tests {
                 .year_folders
         );
         fs::create_dir_all(library.join("2024/2024-05 Montpellier")).unwrap();
-        assert!(
-            preview(&card, &library, &conn, |_, _| {})
-                .unwrap()
-                .year_folders
-        );
+        let shown = preview(&card, &library, &conn, |_, _| {}).unwrap();
+        assert!(shown.year_folders);
+        // All three files are of the same day: one month, labelled.
+        let labels = HashMap::from([(shown.tiles[0].month.clone(), " Marbella ".to_owned())]);
 
         let summary = import(
             &card,
@@ -1627,6 +1638,7 @@ mod tests {
             &conn,
             "  ",
             None,
+            &labels,
             RawFiles::Beside,
             "dev1",
             &AtomicBool::new(false),
@@ -1644,7 +1656,7 @@ mod tests {
             .modified()
             .unwrap();
         let date = DateTime::<chrono::Local>::from(modified);
-        let month = format!("{0}/{0}-{1:02}", date.year(), date.month());
+        let month = format!("{0}/{0}-{1:02} Marbella", date.year(), date.month());
         assert_eq!(
             fs::read(library.join(&month).join("IMG_0002.JPG")).unwrap(),
             b"photo two"
@@ -1669,6 +1681,7 @@ mod tests {
             &conn,
             "Card",
             Some(&selection),
+            &HashMap::new(),
             RawFiles::Beside,
             "dev1",
             &cancel,
@@ -1709,6 +1722,7 @@ mod tests {
                 &conn,
                 "Card",
                 None,
+                &HashMap::new(),
                 choice,
                 "dev1",
                 &cancel,
@@ -1754,6 +1768,7 @@ mod tests {
             &conn,
             "Card",
             None,
+            &HashMap::new(),
             RawFiles::Beside,
             "dev1",
             &cancel,
