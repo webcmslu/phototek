@@ -4,7 +4,7 @@
   Videos are always copied as they are.
 -->
 <script lang="ts">
-  import { revealItemInDir } from "@tauri-apps/plugin-opener";
+  import { revealItemInDir } from "./reveal";
   import { onMount } from "svelte";
   import {
     cancelJob,

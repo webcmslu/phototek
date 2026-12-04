@@ -110,6 +110,7 @@ const RUST_MESSAGES = [
   "The file has changed since it was read. Try again after the next scan.",
   "The photo was changed, but its RAW file's .xmp couldn't be written: {detail}",
   "A photo is no longer on the server.",
+  "The file can't be found.",
   "The server can't be reached: {detail}",
   "Only JPEG photos can be changed.",
   "Not a valid edit.",

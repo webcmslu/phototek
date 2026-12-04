@@ -8,7 +8,7 @@
 -->
 <script lang="ts">
   import { save } from "@tauri-apps/plugin-dialog";
-  import { revealItemInDir } from "@tauri-apps/plugin-opener";
+  import { revealItemInDir } from "./reveal";
   import { onMount } from "svelte";
   import { photosPage, saveVideo, thumbUrl, todayDay, type Memory, type PhotoItem } from "./api";
   import { errorText, t, tn } from "./i18n";

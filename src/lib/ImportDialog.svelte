@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import { convertFileSrc } from "@tauri-apps/api/core";
-  import { revealItemInDir } from "@tauri-apps/plugin-opener";
+  import { revealItemInDir } from "./reveal";
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {

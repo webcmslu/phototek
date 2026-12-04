@@ -1548,6 +1548,36 @@ fn export_photos(
     .map_err(|e| format!("Couldn't write to {dest}: {e}"))
 }
 
+/// Shows a file or folder selected in the system's file manager.
+#[tauri::command(async)]
+fn reveal_in_folder(path: String) -> Result<(), String> {
+    let path = PathBuf::from(path);
+    if !path.exists() {
+        return Err("The file can't be found.".into());
+    }
+    reveal(&path)
+}
+
+/// Explorer's own `/select,`: the opener plugin's shell call did nothing for
+/// some libraries (seen on the Duplicates page). Explorer always answers
+/// with exit code 1, so its answer says nothing.
+#[cfg(windows)]
+fn reveal(path: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let path = path.to_string_lossy().replace('/', "\\");
+    // Explorer reads the quotes itself; the standard quoting confuses it.
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("/select,\"{path}\""))
+        .spawn()
+        .map(drop)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn reveal(path: &Path) -> Result<(), String> {
+    tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
+}
+
 /// Opens the system's share menu with photos of the library on this
 /// computer (see share.rs).
 #[tauri::command(async)]
@@ -2032,6 +2062,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             share_photos,
+            reveal_in_folder,
             crate::share::share_downloads,
             open_library,
             media_base,

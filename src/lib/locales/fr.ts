@@ -436,6 +436,7 @@ const fr: Record<string, string> = {
   "The photos are ready: click Share again.": "Les photos sont prêtes : cliquez à nouveau sur Partager.",
   "A photo is no longer on the server.": "Une photo n’est plus sur le serveur.",
   "The server can't be reached: {detail}": "Le serveur est injoignable : {detail}",
+  "The file can't be found.": "Le fichier est introuvable.",
   "Its RAW file is not changed.": "Son fichier RAW n’est pas modifié.",
   "Replacing…": "Remplacement…",
   "Replace the file": "Remplacer le fichier",

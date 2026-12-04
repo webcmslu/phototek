@@ -10,7 +10,6 @@
 <script lang="ts">
   import { errorText, t, tn } from "./i18n";
   import { sep } from "@tauri-apps/api/path";
-  import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { onMount } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import {
@@ -26,7 +25,7 @@
     type MoveSummary,
   } from "./api";
   import { formatBytes, formatDateTime, photoCount } from "./format";
-  import { REVEAL_LABEL, revealPhoto } from "./reveal";
+  import { REVEAL_LABEL, revealItemInDir, revealPhoto } from "./reveal";
 
   interface Props {
     libraryPath: string;
@@ -247,7 +246,7 @@
                   <span class="folder dim">{folderOf(copy.relPath)}</span>
                 </span>
                 <span class="modified dim" title={t("File date")}>{formatDateTime(copy.mtimeMs)}</span>
-                <button class="reveal" onclick={() => revealPhoto(libraryPath, copy.relPath).catch(() => {})}>
+                <button class="reveal" onclick={() => revealPhoto(libraryPath, copy.relPath).catch((e) => (error = errorText(e)))}>
                   {REVEAL_LABEL}
                 </button>
               </div>

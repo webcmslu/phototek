@@ -1363,7 +1363,7 @@
             <dd>
               <button
                 class="reveal"
-                onclick={() => photo && revealPhoto(pages.libraryPath, photo.relPath).catch(() => {})}
+                onclick={() => photo && revealPhoto(pages.libraryPath, photo.relPath).catch((e) => (notice = errorText(e)))}
               >
                 {REVEAL_LABEL}
               </button>

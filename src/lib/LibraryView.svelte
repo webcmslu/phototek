@@ -79,11 +79,10 @@
   import DuplicatesView from "./DuplicatesView.svelte";
   import SimilarView from "./SimilarView.svelte";
   import ShortcutsPanel from "./ShortcutsPanel.svelte";
-  import { REVEAL_LABEL, revealPhoto } from "./reveal";
+  import { REVEAL_LABEL, revealItemInDir, revealPhoto } from "./reveal";
   import { showMenu, type MenuEntry } from "./contextMenu";
   import { LABELS, labelForKey, type LabelColor } from "./labels";
   import { sep } from "@tauri-apps/api/path";
-  import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { saveSettings, settings } from "./settings.svelte";
   import { ICONS, type Icon } from "./icons";
   import { inBrowser, noDesktop, server } from "./platform";
