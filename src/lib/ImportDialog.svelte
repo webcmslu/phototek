@@ -36,7 +36,8 @@
     libraryPath: string;
     /** The drive to import from, if one was picked already. */
     source: ImportSource | null;
-    onclose: () => void;
+    /** `nothingLeft`: everything new on the source was imported, so it needn't be offered again. */
+    onclose: (nothingLeft: boolean) => void;
     /** Called after files were imported, to look for them in the library. */
     onimported: () => void;
   }
@@ -56,6 +57,8 @@
   const running = $derived(progress !== null && summary === null);
   /** The source is a folder picked by hand: never offered for clearing. */
   let pickedFolder = $state(false);
+  /** The last import took everything new on the source. */
+  let tookAll = false;
 
   // --- Choosing what to import ------------------------------------------------
 
@@ -197,6 +200,7 @@
     } catch {
       // Not remembered; no harm.
     }
+    tookAll = preview.tiles.every((tile) => !selectable(tile) || selected.has(tile.group));
     progress = { done: 0, total: selectedTiles.length, bytes: 0, totalBytes: selectedBytes };
     try {
       summary = await importFiles(libraryPath, source.path, folder.trim(), [...selected], rawFiles);
@@ -290,7 +294,7 @@
   function close() {
     if (freeing?.busy) return;
     if (running) cancelJob();
-    else onclose();
+    else onclose(summary !== null && tookAll && summary.failed.length === 0);
   }
 
   const items = (n: number) => tn(n, "{n} photo or video", "{n} photos and videos");
@@ -299,13 +303,13 @@
 <svelte:window onkeydown={(event) => event.key === "Escape" && close()} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="backdrop" onclick={() => !running && !freeing?.busy && onclose()}>
+<div class="backdrop" onclick={() => !running && !freeing?.busy && close()}>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="box" class:wide={!!preview && !summary && !progress && !freeing} role="dialog" aria-modal="true" aria-label={t("Import")} tabindex="-1" onclick={(event) => event.stopPropagation()}>
     <header>
       <h2>{source ? t("Import from “{name}”", { name: source.name }) : t("Import photos")}</h2>
       {#if !running && !freeing?.busy}
-        <button class="close" onclick={onclose} aria-label={t("Close")}>✕</button>
+        <button class="close" onclick={close} aria-label={t("Close")}>✕</button>
       {/if}
     </header>
 
@@ -328,7 +332,7 @@
         </section>
         <footer>
           <button class="secondary" onclick={leaveFreeUp}>{t("Back to the photos")}</button>
-          <button class="primary" onclick={onclose}>{t("Done")}</button>
+          <button class="primary" onclick={close}>{t("Done")}</button>
         </footer>
       {:else}
         <section>
@@ -410,7 +414,7 @@
             {t("Show the folder")}
           </button>
         {/if}
-        <button class="primary" onclick={onclose}>{t("Done")}</button>
+        <button class="primary" onclick={close}>{t("Done")}</button>
       </footer>
     {:else if progress}
       <section>
@@ -516,7 +520,7 @@
         {#if error}
           <span class="error" role="alert">{error}</span>
         {/if}
-        <button class="secondary" onclick={onclose}>{t("Cancel")}</button>
+        <button class="secondary" onclick={close}>{t("Cancel")}</button>
         <button class="primary" onclick={start} disabled={selected.size === 0}>
           {selected.size === 0
             ? t("Import")
@@ -549,7 +553,7 @@
         {/if}
       </section>
       <footer>
-        <button class="secondary" onclick={onclose}>{t("Cancel")}</button>
+        <button class="secondary" onclick={close}>{t("Cancel")}</button>
       </footer>
     {:else}
       <section>
@@ -569,7 +573,7 @@
         {/if}
       </section>
       <footer>
-        <button class="secondary" onclick={onclose}>{t("Cancel")}</button>
+        <button class="secondary" onclick={close}>{t("Cancel")}</button>
         <button class="primary" onclick={chooseFolder}>{t("Choose a folder…")}</button>
       </footer>
     {/if}

@@ -27,10 +27,13 @@ export type Icon =
   | "screenshot"
   | "collections"
   | "memories"
-  | "trip";
+  | "trip"
+  | "import";
 
 /** The paths of each icon. */
 export const ICONS: Record<Icon, string[]> = {
+  // An arrow down into a tray.
+  import: ["M10 3v9", "M6.5 8.5 10 12l3.5-3.5", "M3.5 12.5v2.5a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-2.5"],
   // A photo with a mountain and a sun, another one behind it.
   library: [
     "M5.5 3.5h10A1.5 1.5 0 0 1 17 5v8.5",

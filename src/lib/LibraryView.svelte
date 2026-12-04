@@ -81,7 +81,7 @@
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import { saveSettings, settings } from "./settings.svelte";
   import { ICONS, type Icon } from "./icons";
-  import { inBrowser, server } from "./platform";
+  import { inBrowser, noDesktop, server } from "./platform";
 
   interface Props {
     library: LibraryInfo;
@@ -486,6 +486,20 @@
       ofSection("people", t("People"), "person", section === "photos" && listing.kind === "person"),
       ofSection("duplicates", t("Duplicates"), "duplicates"),
       ofSection("similar", t("Similar shots"), "similar"),
+      // Copying from a card or camera is done by the computer, into a folder library.
+      ...(writable && !server() && !noDesktop
+        ? [
+            {
+              id: "import",
+              label: t("Import photos…"),
+              icon: "import" as Icon,
+              count: null,
+              selected: !!deviceImport,
+              target: null,
+              open: () => (deviceImport = { source: offeredSource ?? connected[0] ?? null }),
+            },
+          ]
+        : []),
       ofListing("videos", mediaListing("videos"), t("Videos"), "video"),
       ...MEDIA_KINDS.map(([only, name, icon]) => ofListing(only, mediaListing(only), name, icon)),
       ofListing("raw", mediaListing("raw"), t("RAW"), "raw"),
@@ -522,7 +536,7 @@
     ["screenshots", t("Screenshots"), "screenshot"],
   ];
   const MEDIA_TYPES = ["videos", ...MEDIA_KINDS.map(([only]) => only), "raw"];
-  const UTILITIES = ["favorites", "hidden", "map", "trips", "people", "duplicates", "similar"];
+  const UTILITIES = ["favorites", "hidden", "map", "trips", "people", "duplicates", "similar", "import"];
 
   /** The rows at the top of the sidebar, chosen with Pin and Unpin; kept per computer. */
   let pinned = $state<string[]>(
@@ -2656,8 +2670,9 @@
   <ImportDialog
     libraryPath={library.path}
     source={deviceImport.source}
-    onclose={() => {
-      if (deviceImport?.source) dismissedSources.add(deviceImport.source.path);
+    onclose={(nothingLeft) => {
+      // Offered again until all of it is in the library.
+      if (nothingLeft && deviceImport?.source) dismissedSources.add(deviceImport.source.path);
       deviceImport = null;
     }}
     onimported={() => rescan()}
