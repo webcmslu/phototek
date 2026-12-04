@@ -3365,7 +3365,7 @@ dependencies = [
 
 [[package]]
 name = "phototek"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "blake3",
  "cc",
@@ -3400,7 +3400,7 @@ dependencies = [
 
 [[package]]
 name = "phototek-core"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "blake3",
  "chrono",
@@ -3422,7 +3422,7 @@ dependencies = [
 
 [[package]]
 name = "phototek-server"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -4996,7 +4996,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-photos"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "serde",
  "serde_json",
