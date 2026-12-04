@@ -932,10 +932,10 @@ pub fn import(
     on_progress: impl Fn(Progress),
 ) -> io::Result<Summary> {
     // No folder: straight into the library's year folders.
-    let base = if folder.trim().is_empty() {
-        library.to_path_buf()
+    let folder_part = if folder.trim().is_empty() {
+        None
     } else {
-        library.join(clean_folder_name(folder).ok_or_else(|| {
+        Some(clean_folder_name(folder).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "Not a valid folder name.")
         })?)
     };
@@ -1015,7 +1015,13 @@ pub fn import(
             let label = labels
                 .get(&slot_key(layout, item.taken))
                 .map_or("", String::as_str);
-            let dir = base.join(layout_path(layout, item.taken, label));
+            let wanted = match &folder_part {
+                Some(name) => Path::new(name).join(layout_path(layout, item.taken, label)),
+                None => layout_path(layout, item.taken, label),
+            };
+            // A folder whose name is already there in another Unicode form
+            // is used as it is; else the copy says what went wrong.
+            let dir = existing_dir(library, &wanted).unwrap_or_else(|_| library.join(&wanted));
             let places: Vec<(PathBuf, &str)> = by_group[&item.group]
                 .iter()
                 .map(|i| (i.place(raw_files), i.name.as_str()))
@@ -1447,6 +1453,59 @@ fn with_suffix(name: &str, suffix: Option<u32>) -> String {
     }
 }
 
+/// `library/wanted`, its folders made if missing. A folder already there
+/// with the same name in another Unicode form is used as it is on disk:
+/// macOS writes "é" as "e" and an accent, and its SMB client then doesn't
+/// find "Théo" typed with a single "é" (a folder made, then "No such file").
+fn existing_dir(library: &Path, wanted: &Path) -> io::Result<PathBuf> {
+    let mut dir = library.to_path_buf();
+    for part in wanted.components() {
+        let std::path::Component::Normal(name) = part else {
+            dir.push(part);
+            continue;
+        };
+        let direct = dir.join(name);
+        if direct.is_dir() {
+            dir = direct;
+            continue;
+        }
+        if let Some(found) = same_name_in(&dir, name) {
+            dir = found;
+            continue;
+        }
+        match fs::create_dir(&direct) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+        dir = if direct.is_dir() {
+            direct
+        } else {
+            same_name_in(&dir, name).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "The new folder can't be found.")
+            })?
+        };
+    }
+    Ok(dir)
+}
+
+/// The folder in `parent` named `name` in any Unicode form.
+fn same_name_in(parent: &Path, name: &std::ffi::OsStr) -> Option<PathBuf> {
+    use unicode_normalization::UnicodeNormalization;
+    let wanted: String = name.to_str()?.nfc().collect();
+    fs::read_dir(parent)
+        .ok()?
+        .flatten()
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|other| other.nfc().eq(wanted.chars()))
+                && entry.path().is_dir()
+        })
+        .map(|entry| entry.path())
+}
+
 /// Copies `source` to `target` through a hidden temporary file, checking the
 /// written copy against what was read, and that what was read is still the
 /// file that was surveyed. Keeps the file's modification time.
@@ -1747,6 +1806,23 @@ mod tests {
             fs::read(library.join(&month).join("IMG_0002.JPG")).unwrap(),
             b"photo two"
         );
+    }
+
+    #[test]
+    fn folders_are_found_in_any_unicode_form() {
+        let dir = tempfile::tempdir().unwrap();
+        // As macOS writes it: "e" and a combining accent.
+        let decomposed = "2026-11 Foot The\u{301}o";
+        fs::create_dir_all(dir.path().join("2026").join(decomposed)).unwrap();
+        let found = same_name_in(&dir.path().join("2026"), "2026-11 Foot Th\u{e9}o".as_ref());
+        assert_eq!(found, Some(dir.path().join("2026").join(decomposed)));
+        assert_eq!(
+            same_name_in(&dir.path().join("2026"), "2026-11 Foot".as_ref()),
+            None
+        );
+        let made = existing_dir(dir.path(), Path::new("2027/2027-01 Neige")).unwrap();
+        assert!(made.is_dir());
+        assert_eq!(made, dir.path().join("2027/2027-01 Neige"));
     }
 
     #[test]

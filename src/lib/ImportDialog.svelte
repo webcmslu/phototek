@@ -126,6 +126,76 @@
     anchor = index;
   }
 
+  // Dragging across the tiles with the mouse selects them (or unselects
+  // them, when the drag starts on a selected one), as in Photos.
+  let drag: { from: number; on: boolean; before: Set<number>; moved: boolean } | null = null;
+  /** The click that ends a drag is not a click on its last tile. */
+  let skipClick = false;
+  let grid = $state<HTMLElement>();
+  let pointer = { x: 0, y: 0 };
+  let scrolling: ReturnType<typeof setInterval> | undefined;
+
+  function dragStart(event: PointerEvent, index: number) {
+    skipClick = false;
+    if (event.button !== 0 || event.shiftKey || event.pointerType !== "mouse") return;
+    const tile = shown[index];
+    if (!tile || !selectable(tile)) return;
+    drag = { from: index, on: !selected.has(tile.group), before: new Set(selected), moved: false };
+    pointer = { x: event.clientX, y: event.clientY };
+    scrolling = setInterval(autoScroll, 30);
+  }
+
+  function dragMove(event: PointerEvent) {
+    if (!drag) return;
+    if ((event.buttons & 1) === 0) return dragEnd();
+    pointer = { x: event.clientX, y: event.clientY };
+    paint();
+  }
+
+  /** Selects (or unselects) every tile from where the drag started to the one under the mouse. */
+  function paint() {
+    if (!drag) return;
+    const element = document.elementFromPoint(pointer.x, pointer.y)?.closest<HTMLElement>("[data-index]");
+    if (!element) return;
+    const index = Number(element.dataset.index);
+    if (index !== drag.from) drag.moved = true;
+    if (!drag.moved) return;
+    const [from, to] = drag.from < index ? [drag.from, index] : [index, drag.from];
+    // Back to the selection before the drag, so that dragging back undoes.
+    for (const group of [...selected]) if (!drag.before.has(group)) selected.delete(group);
+    for (const group of drag.before) selected.add(group);
+    for (const tile of shown.slice(from, to + 1)) {
+      if (!selectable(tile)) continue;
+      if (drag.on) selected.add(tile.group);
+      else selected.delete(tile.group);
+    }
+    anchor = index;
+  }
+
+  /** Near the top or bottom of the grid, a drag scrolls it. */
+  function autoScroll() {
+    if (!drag || !grid) return;
+    const box = grid.getBoundingClientRect();
+    const edge = 48;
+    const step =
+      pointer.y < box.top + edge ? -Math.min(30, box.top + edge - pointer.y) :
+      pointer.y > box.bottom - edge ? Math.min(30, pointer.y - (box.bottom - edge)) : 0;
+    if (step === 0) return;
+    grid.scrollTop += step;
+    // The tile under the mouse changed.
+    const y = Math.min(Math.max(pointer.y, box.top + 2), box.bottom - 2);
+    const saved = pointer;
+    pointer = { x: saved.x, y };
+    paint();
+    pointer = saved;
+  }
+
+  function dragEnd() {
+    if (drag?.moved) skipClick = true;
+    drag = null;
+    clearInterval(scrolling);
+  }
+
   const thumbUrl = (tile: ImportTile) =>
     preview ? convertFileSrc(`${preview.generation}/${tile.thumb}`, "importthumb") : "";
   /** Tiles whose thumbnail could not be made: they show their name instead. */
@@ -323,10 +393,22 @@
   const items = (n: number) => tn(n, "{n} photo or video", "{n} photos and videos");
 </script>
 
-<svelte:window onkeydown={(event) => event.key === "Escape" && close()} />
+<svelte:window
+  onkeydown={(event) => event.key === "Escape" && close()}
+  onpointermove={dragMove}
+  onpointerup={dragEnd}
+  onpointercancel={dragEnd}
+/>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="backdrop" onclick={() => !running && !freeing?.busy && close()}>
+<div
+  class="backdrop"
+  onclick={() => {
+    // A drag that ended outside the box is not a click to close it.
+    if (skipClick) skipClick = false;
+    else if (!running && !freeing?.busy) close();
+  }}
+>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="box" class:wide={!!preview && !summary && !progress && !freeing} role="dialog" aria-modal="true" aria-label={t("Import")} tabindex="-1" onclick={(event) => event.stopPropagation()}>
     <header>
@@ -487,7 +569,7 @@
           <button class="secondary small" onclick={() => selected.clear()} disabled={selected.size === 0}>{t("Select none")}</button>
         {/if}
       </section>
-      <div class="grid" role="listbox" aria-multiselectable="true" aria-label={t("Photos to import")}>
+      <div class="grid" bind:this={grid} role="listbox" aria-multiselectable="true" aria-label={t("Photos to import")}>
         {#each shown as tile, index (tile.group)}
           <button
             class="tile"
@@ -497,7 +579,12 @@
             aria-selected={selected.has(tile.group)}
             disabled={!selectable(tile)}
             title={`${tile.name}${tile.taken !== null ? " · " + formatDateTime(tile.taken) : ""}`}
-            onclick={(event) => toggle(index, event.shiftKey)}
+            data-index={index}
+            onpointerdown={(event) => dragStart(event, index)}
+            onclick={(event) => {
+              if (skipClick) skipClick = false;
+              else toggle(index, event.shiftKey);
+            }}
           >
             {#if noThumb.has(tile.group)}
               <span class="name">{tile.name}</span>
@@ -821,6 +908,7 @@
   }
 
   .grid {
+    user-select: none;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
