@@ -1221,6 +1221,9 @@
           {t("Show original")}
         </button>
       </div>
+      {#if draft.enhance}
+        <p class="note">{t("Auto corrects the light and colours on its own. The sliders below fine-tune on top of it.")}</p>
+      {/if}
 
       <h3>{t("Adjust")}</h3>
       {#each [["brightness", t("Brightness")], ["contrast", t("Contrast")], ["saturation", t("Color")]] as const as [key, label] (key)}
@@ -1253,7 +1256,11 @@
             {t("This replaces the file “{name}” with the edited photo. It can't be undone, and other apps will see the change.", { name: fileName })}
           </p>
           {#if photo?.rawFile}
-            <p>{t("Its RAW file is not changed.")}</p>
+            <p>
+              {draft.rotate !== 0 || draft.flip
+                ? t("Its RAW file isn't changed, but gets the rotation in a .xmp file beside it, which Lightroom and other apps read.")
+                : t("Its RAW file is not changed.")}
+            </p>
           {/if}
           <div class="buttons">
             <button onclick={() => (confirmingOriginal = false)} disabled={rewriting}>{t("Cancel")}</button>

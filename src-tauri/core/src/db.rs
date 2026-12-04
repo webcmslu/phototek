@@ -1031,6 +1031,22 @@ pub fn find_by_path(
     .optional()
 }
 
+/// The RAW file paired with the photo at `rel_path`: its path and EXIF
+/// orientation, if it has one.
+pub fn raw_companion(
+    conn: &Connection,
+    rel_path: &str,
+) -> rusqlite::Result<Option<(String, Option<u8>)>> {
+    conn.query_row(
+        "SELECT r.rel_path, r.orientation FROM photos p
+         JOIN photos r ON r.fingerprint = p.raw_file
+         WHERE p.rel_path = ?1 LIMIT 1",
+        [rel_path],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+}
+
 /// What exporting a photo needs to know about it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExportItem {

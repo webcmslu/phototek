@@ -1570,7 +1570,8 @@ fn auto_enhance(fingerprint: String, state: State<'_, AppState>) -> Result<org::
 }
 
 /// Draws `edit` into a photo's file (JPEG only), after the user was warned. The photo keeps its favorite, albums, rating, label and named
-/// faces, which follow the file's new content.
+/// faces, which follow the file's new content. A RAW file paired with it
+/// isn't touched, but gets a turn or mirror in its XMP sidecar.
 #[tauri::command(async)]
 fn apply_edit_to_original(
     path: String,
@@ -1597,24 +1598,39 @@ fn apply_edit_to_original(
         );
     }
     let organization = db::organization_of(&conn, &fingerprint).map_err(|e| e.to_string())?;
+    let raw = db::raw_companion(&conn, &rel_path).map_err(|e| e.to_string())?;
 
     original::rewrite(&root.join(&rel_path), orientation, &edit).map_err(|e| e.to_string())?;
+    // The RAW was shot with the JPEG, so it has its orientation if its own
+    // wasn't read.
+    let sidecar = match raw {
+        Some((raw_path, raw_orientation)) => original::write_raw_orientation(
+            &root.join(raw_path),
+            raw_orientation.or(orientation),
+            &edit,
+        )
+        .map(drop)
+        .map_err(|e| {
+            format!("The photo was changed, but its RAW file's .xmp couldn't be written: {e}")
+        }),
+        None => Ok(()),
+    };
 
     let new_fingerprint = indexer::reindex_file(root, &conn, &rel_path)
         .map_err(|e| e.to_string())?
         .ok_or("The photo can't be read.")?;
     let ops = original::carried_over(&organization, &new_fingerprint, &edit);
-    if ops.is_empty() {
-        return Ok(());
+    if !ops.is_empty() {
+        org::record(
+            &mut conn,
+            &state.org_paths(&path),
+            &state.device,
+            open.writable,
+            ops,
+        )
+        .map_err(|e| e.to_string())?;
     }
-    org::record(
-        &mut conn,
-        &state.org_paths(&path),
-        &state.device,
-        open.writable,
-        ops,
-    )
-    .map_err(|e| e.to_string())
+    sidecar
 }
 
 /// Memory cards, cameras and other drives with photos (a `DCIM` folder)

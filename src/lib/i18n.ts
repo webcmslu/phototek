@@ -108,6 +108,7 @@ const RUST_MESSAGES = [
   "The photo can't be read.",
   "The library folder is read-only, so the file can't be changed.",
   "The file has changed since it was read. Try again after the next scan.",
+  "The photo was changed, but its RAW file's .xmp couldn't be written: {detail}",
   "Only JPEG photos can be changed.",
   "Not a valid edit.",
   "The library folder is read-only, so nothing can be imported into it.",

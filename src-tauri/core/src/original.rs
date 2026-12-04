@@ -8,6 +8,11 @@
 //! small embedded thumbnail dropped since it would show the old picture.
 //! The new file is written next to the old one and then renamed over it, so
 //! a failure halfway leaves the original as it was.
+//!
+//! A RAW file is never rewritten: it holds the sensor's data, which only the
+//! camera writes. When the edit turns or mirrors the photo, its RAW file
+//! gets the new orientation in an XMP sidecar instead (`IMG_1.xmp` beside
+//! `IMG_1.CR2`), which Lightroom, darktable, Capture One and digiKam read.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -237,12 +242,12 @@ fn make_xmp_upright(xmp: &[u8]) -> Vec<u8> {
     let Ok(text) = std::str::from_utf8(xmp) else {
         return xmp.to_vec();
     };
-    let text = set_values(text, "tiff:Orientation=\"", "\"");
-    set_values(&text, "<tiff:Orientation>", "<").into_bytes()
+    let text = replace_values(text, "tiff:Orientation=\"", "\"", "1");
+    replace_values(&text, "<tiff:Orientation>", "<", "1").into_bytes()
 }
 
-/// `text` with every value between `open` and `close` replaced by "1".
-fn set_values(text: &str, open: &str, close: &str) -> String {
+/// `text` with every value between `open` and `close` replaced by `value`.
+fn replace_values(text: &str, open: &str, close: &str, value: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find(open) {
@@ -251,11 +256,128 @@ fn set_values(text: &str, open: &str, close: &str) -> String {
             break;
         };
         out.push_str(&rest[..value_start]);
-        out.push('1');
+        out.push_str(value);
         rest = &rest[value_start + length..];
     }
     out.push_str(rest);
     out
+}
+
+/// The EXIF orientation (1 to 8) of a picture stored with `orientation`
+/// once `edit` turns or mirrors it.
+pub fn turned_orientation(orientation: Option<u8>, edit: &Edit) -> u8 {
+    // Each orientation as "mirror left to right, then turn clockwise".
+    const AS_TURNS: [(bool, u16); 8] = [
+        (false, 0),
+        (true, 0),
+        (false, 180),
+        (true, 180),
+        (true, 270),
+        (false, 90),
+        (true, 90),
+        (false, 270),
+    ];
+    let (flip, turn) = match orientation {
+        Some(o @ 1..=8) => AS_TURNS[usize::from(o - 1)],
+        _ => (false, 0),
+    };
+    // Mirroring after a turn is mirroring first, then turning the other way.
+    let turn = if edit.flip { 360 - turn } else { turn };
+    let turn = (turn + edit.rotate) % 360;
+    let flip = flip != edit.flip;
+    AS_TURNS
+        .iter()
+        .position(|&t| t == (flip, turn))
+        .map_or(1, |i| i as u8 + 1)
+}
+
+/// Gives the RAW file at `raw` the orientation it has once `edit` turns it,
+/// in its XMP sidecar: an existing `IMG_1.xmp` or `IMG_1.CR2.xmp` is
+/// updated, otherwise `IMG_1.xmp` is written. Nothing is done when the edit
+/// doesn't turn or mirror the photo. Returns the sidecars written.
+pub fn write_raw_orientation(
+    raw: &Path,
+    orientation: Option<u8>,
+    edit: &Edit,
+) -> io::Result<Vec<PathBuf>> {
+    if edit.rotate.is_multiple_of(360) && !edit.flip {
+        return Ok(Vec::new());
+    }
+    let value = turned_orientation(orientation, edit);
+    let beside = raw.with_extension("xmp");
+    let mut with_extension = raw.as_os_str().to_owned();
+    with_extension.push(".xmp");
+    let with_extension = PathBuf::from(with_extension);
+
+    let mut written = Vec::new();
+    for sidecar in [&beside, &with_extension] {
+        if !sidecar.is_file() {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(sidecar) else {
+            continue;
+        };
+        let Some(updated) = with_orientation(&text, value) else {
+            continue;
+        };
+        write_replacing(sidecar, updated.as_bytes())?;
+        written.push(sidecar.clone());
+    }
+    if written.is_empty() {
+        write_replacing(&beside, new_sidecar(value).as_bytes())?;
+        written.push(beside);
+    }
+    Ok(written)
+}
+
+/// A new sidecar with only an orientation.
+fn new_sidecar(orientation: u8) -> String {
+    format!(
+        r#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Phototek">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:tiff="http://ns.adobe.com/tiff/1.0/"
+    tiff:Orientation="{orientation}"/>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>
+"#
+    )
+}
+
+/// `xmp` with its orientation set to `orientation`, added to its first
+/// description if it has none. `None` if it doesn't look like XMP.
+fn with_orientation(xmp: &str, orientation: u8) -> Option<String> {
+    let value = orientation.to_string();
+    let replaced = replace_values(xmp, "tiff:Orientation=\"", "\"", &value);
+    let replaced = replace_values(&replaced, "<tiff:Orientation>", "<", &value);
+    if replaced != xmp || xmp.contains("tiff:Orientation") {
+        return Some(replaced);
+    }
+    let start = xmp.find("<rdf:Description")?;
+    let at = start + "<rdf:Description".len();
+    let mut attributes = String::new();
+    if !xmp.contains("xmlns:tiff=") {
+        attributes.push_str(" xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\"");
+    }
+    attributes.push_str(&format!(" tiff:Orientation=\"{orientation}\""));
+    Some(format!("{}{attributes}{}", &xmp[..at], &xmp[at..]))
+}
+
+/// Writes `bytes` next to `path` and renames them over it.
+fn write_replacing(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let partial = partial_path(path);
+    let result = (|| {
+        let mut file = File::create(&partial)?;
+        file.write_all(bytes)?;
+        crate::org::sync_file(&file)?;
+        fs::rename(&partial, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    result
 }
 
 /// The events that give the rewritten file (`fingerprint`) what the old one
@@ -336,6 +458,114 @@ mod tests {
     use super::*;
     use crate::org::Enhance;
     use image::{Rgb, RgbImage};
+
+    fn turn(rotate: u16, flip: bool) -> Edit {
+        Edit {
+            rotate,
+            flip,
+            ..Edit::default()
+        }
+    }
+
+    #[test]
+    fn turning_composes_orientations() {
+        assert_eq!(turned_orientation(None, &turn(90, false)), 6);
+        assert_eq!(turned_orientation(Some(1), &turn(270, false)), 8);
+        assert_eq!(turned_orientation(Some(6), &turn(90, false)), 3);
+        assert_eq!(turned_orientation(Some(6), &turn(270, false)), 1);
+        assert_eq!(turned_orientation(Some(8), &turn(180, false)), 6);
+        assert_eq!(turned_orientation(Some(1), &turn(0, true)), 2);
+        assert_eq!(turned_orientation(Some(1), &turn(90, true)), 7);
+        assert_eq!(turned_orientation(Some(6), &turn(0, true)), 5);
+        // Every orientation, turned and mirrored, gives the same picture as
+        // drawing the two in turn.
+        let points = [(0u16, 0u16), (3, 0), (0, 2)];
+        for o in 1..=8u8 {
+            for rotate in [0, 90, 180, 270] {
+                for flip in [false, true] {
+                    let edit = turn(rotate, flip);
+                    let combined = turned_orientation(Some(o), &edit);
+                    for &(x, y) in &points {
+                        let shown = oriented(o, 4, 3, x, y);
+                        let (w, h) = if o >= 5 { (3, 4) } else { (4, 3) };
+                        let expected = edited(&edit, w, h, shown);
+                        assert_eq!(
+                            oriented(combined, 4, 3, x, y),
+                            expected,
+                            "{o} {rotate} {flip}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Where the stored pixel (x, y) of a w x h picture shows with `o`.
+    fn oriented(o: u8, w: u16, h: u16, x: u16, y: u16) -> (u16, u16) {
+        match o {
+            2 => (w - 1 - x, y),
+            3 => (w - 1 - x, h - 1 - y),
+            4 => (x, h - 1 - y),
+            5 => (y, x),
+            6 => (h - 1 - y, x),
+            7 => (h - 1 - y, w - 1 - x),
+            8 => (y, w - 1 - x),
+            _ => (x, y),
+        }
+    }
+
+    /// Where the shown pixel lands once `edit` mirrors then turns it.
+    fn edited(edit: &Edit, w: u16, h: u16, (x, y): (u16, u16)) -> (u16, u16) {
+        let x = if edit.flip { w - 1 - x } else { x };
+        match edit.rotate {
+            90 => (h - 1 - y, x),
+            180 => (w - 1 - x, h - 1 - y),
+            270 => (y, w - 1 - x),
+            _ => (x, y),
+        }
+    }
+
+    #[test]
+    fn raw_files_get_the_turn_in_a_sidecar() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw = dir.path().join("IMG_1.CR2");
+        fs::write(&raw, b"raw").unwrap();
+
+        // No turn: nothing written.
+        assert!(write_raw_orientation(&raw, Some(1), &Edit::default())
+            .unwrap()
+            .is_empty());
+        assert!(!dir.path().join("IMG_1.xmp").exists());
+
+        let written = write_raw_orientation(&raw, Some(1), &turn(90, false)).unwrap();
+        assert_eq!(written, vec![dir.path().join("IMG_1.xmp")]);
+        let text = fs::read_to_string(dir.path().join("IMG_1.xmp")).unwrap();
+        assert!(text.contains("tiff:Orientation=\"6\""));
+        assert_eq!(fs::read(&raw).unwrap(), b"raw");
+
+        // An existing sidecar keeps what it has; only the orientation changes.
+        let darktable = dir.path().join("IMG_1.CR2.xmp");
+        fs::write(
+            &darktable,
+            "<x:xmpmeta><rdf:RDF><rdf:Description rdf:about=\"\" darktable:x=\"1\">\
+             <tiff:Orientation>6</tiff:Orientation></rdf:Description></rdf:RDF></x:xmpmeta>",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("IMG_1.xmp"),
+            "<x:xmpmeta><rdf:RDF><rdf:Description rdf:about=\"\" xmp:Rating=\"4\"/></rdf:RDF></x:xmpmeta>",
+        )
+        .unwrap();
+        let written = write_raw_orientation(&raw, Some(1), &turn(180, false)).unwrap();
+        assert_eq!(written.len(), 2);
+        let lightroom = fs::read_to_string(dir.path().join("IMG_1.xmp")).unwrap();
+        assert!(lightroom.contains("xmp:Rating=\"4\""));
+        assert!(lightroom.contains("tiff:Orientation=\"3\""));
+        assert!(lightroom.contains("xmlns:tiff="));
+        let darktable = fs::read_to_string(darktable).unwrap();
+        assert!(darktable.contains("<tiff:Orientation>3</tiff:Orientation>"));
+        assert!(darktable.contains("darktable:x=\"1\""));
+    }
 
     /// EXIF (big-endian) with an orientation of 6 and a link to a second IFD.
     fn exif_rotated() -> Vec<u8> {
