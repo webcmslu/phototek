@@ -43,6 +43,10 @@ use crate::{fingerprint, metadata};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
 const BUFFER: usize = 1 << 20;
+/// How often a copy that lost sight of its folder is tried again, after
+/// waiting this long (twice as long the second time…).
+const RETRIES: u32 = 3;
+const RETRY_PAUSE: Duration = Duration::from_secs(1);
 
 /// A memory card or camera that shows up as a drive with a `DCIM` folder
 /// (the folder every camera stores its photos in), or on a Mac or a PC a
@@ -548,6 +552,39 @@ fn camera_key(entry: &Entry) -> Option<String> {
 
 /// Reads what `source` holds and sorts out what the library at `library`
 /// does not have yet. Reports `(done, total)` as it reads the files.
+impl Survey {
+    /// Adds `entry` to the files to import, and to its tile.
+    fn add_new(
+        &mut self,
+        tile: &mut Tile,
+        entry: Entry,
+        fingerprint: Option<String>,
+        key: Option<String>,
+        taken: Option<i64>,
+        group: usize,
+    ) {
+        if let Some(ms) = taken {
+            self.days.push(ms.div_euclid(86_400_000));
+        }
+        tile.bytes += entry.size;
+        let raw = metadata::kind_of(Path::new(&entry.name)) == Some(metadata::Kind::Raw);
+        if raw {
+            tile.raw_bytes += entry.size;
+        }
+        self.new.push(Item {
+            origin: entry.origin,
+            name: entry.name,
+            size: entry.size,
+            fingerprint,
+            key,
+            modified: entry.modified,
+            taken,
+            group,
+            raw,
+        });
+    }
+}
+
 fn survey(
     source: &str,
     library: &Path,
@@ -631,6 +668,9 @@ fn survey(
             thumb: main.0,
         };
         let (mut new_files, mut unreadable_files) = (0, 0);
+        // Imported before but no longer in the library: left out, unless the
+        // rest of the group is imported (see below).
+        let mut gone: Vec<(Entry, String)> = Vec::new();
         for (_, entry) in files {
             done += 1;
             if last_report.elapsed() >= PROGRESS_INTERVAL {
@@ -673,40 +713,45 @@ fn survey(
                             continue;
                         }
                     };
-                    let known = imported.contains(&fingerprint)
-                        || in_library
-                            .query_row([&fingerprint], |_| Ok(()))
-                            .optional()
-                            .map_err(io::Error::other)?
-                            .is_some();
-                    if known {
+                    let in_library = in_library
+                        .query_row([&fingerprint], |_| Ok(()))
+                        .optional()
+                        .map_err(io::Error::other)?
+                        .is_some();
+                    if in_library {
                         remember(Evidence::Fingerprint(fingerprint));
                         survey.already += 1;
+                        continue;
+                    }
+                    if imported.contains(&fingerprint) {
+                        gone.push((entry, fingerprint));
                         continue;
                     }
                     Some(fingerprint)
                 }
             };
-            if let Some(ms) = taken {
-                survey.days.push(ms.div_euclid(86_400_000));
-            }
             new_files += 1;
-            tile.bytes += entry.size;
-            let raw = metadata::kind_of(Path::new(&entry.name)) == Some(metadata::Kind::Raw);
-            if raw {
-                tile.raw_bytes += entry.size;
+            survey.add_new(&mut tile, entry, fingerprint, key, taken, group);
+        }
+        // A photo deleted from the library is not offered again; but a
+        // companion of a photo being imported comes back with it (a RAW file
+        // whose JPEG failed to import, then deleted to start over).
+        for (entry, fingerprint) in gone {
+            if new_files > 0 {
+                let key = camera_key(&entry);
+                new_files += 1;
+                survey.add_new(&mut tile, entry, Some(fingerprint), key, taken, group);
+            } else {
+                survey.known.push(Known {
+                    origin: entry.origin.clone(),
+                    name: entry.name.clone(),
+                    size: entry.size,
+                    taken,
+                    group,
+                    evidence: Evidence::Fingerprint(fingerprint),
+                });
+                survey.already += 1;
             }
-            survey.new.push(Item {
-                origin: entry.origin,
-                name: entry.name,
-                size: entry.size,
-                fingerprint,
-                key,
-                modified: entry.modified,
-                taken,
-                group,
-                raw,
-            });
         }
         tile.unreadable = new_files == 0 && unreadable_files > 0;
         tile.already = new_files == 0 && unreadable_files == 0;
@@ -1029,19 +1074,45 @@ pub fn import(
             let suffix = free_suffix(&dir, &places);
             (dir, suffix)
         });
-        let target = dir
+        let mut target = dir
             .join(item.place(raw_files))
             .join(with_suffix(&item.name, *suffix));
         let copied = match (&item.origin, &item.fingerprint) {
             (Origin::File(path), Some(fingerprint)) => {
-                copy_checked(path, &target, fingerprint, cancel, |chunk| {
-                    progress.bytes += chunk;
-                    if last_progress.elapsed() >= PROGRESS_INTERVAL {
-                        last_progress = Instant::now();
-                        on_progress(progress);
+                let mut attempt = 0;
+                loop {
+                    let start = progress.bytes;
+                    let result = copy_checked(path, &target, fingerprint, cancel, |chunk| {
+                        progress.bytes += chunk;
+                        if last_progress.elapsed() >= PROGRESS_INTERVAL {
+                            last_progress = Instant::now();
+                            on_progress(progress);
+                        }
+                    });
+                    // A network share sometimes loses sight of the folder for
+                    // a moment ("No such file", then "File exists" on making
+                    // it again): looked up again and tried again.
+                    let passing = matches!(&result, Err(e) if matches!(
+                        e.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::AlreadyExists
+                    ));
+                    if !passing || attempt == RETRIES {
+                        break result.map(|()| Some(fingerprint.clone()));
                     }
-                })
-                .map(|()| Some(fingerprint.clone()))
+                    attempt += 1;
+                    progress.bytes = start;
+                    std::thread::sleep(RETRY_PAUSE * attempt);
+                    if let Some(found) = dir
+                        .strip_prefix(library)
+                        .ok()
+                        .and_then(|wanted| existing_dir(library, wanted).ok())
+                    {
+                        *dir = found;
+                        target = dir
+                            .join(item.place(raw_files))
+                            .join(with_suffix(&item.name, *suffix));
+                    }
+                }
             }
             (Origin::File(_), None) => Err(io::Error::other("not read")),
             (Origin::Camera { device, index }, _) => {
@@ -1573,17 +1644,30 @@ fn copy_checked(
             ));
         }
         if target.exists() {
+            if already_copied(target, expected_fingerprint) {
+                // An earlier try got there, but its answer was lost.
+                let _ = fs::remove_file(&partial);
+                return Ok(());
+            }
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "a file with that name appeared",
             ));
         }
-        fs::rename(&partial, target)
+        match fs::rename(&partial, target) {
+            Err(_) if already_copied(target, expected_fingerprint) => Ok(()),
+            result => result,
+        }
     })();
     if result.is_err() {
         let _ = fs::remove_file(&partial);
     }
     result
+}
+
+/// Whether `target` is the file with that fingerprint.
+fn already_copied(target: &Path, fingerprint: &str) -> bool {
+    fingerprint::fingerprint(target).is_ok_and(|found| found == fingerprint)
 }
 
 /// The fingerprints (and device keys, see [`camera_key`]) imported into
@@ -1752,6 +1836,50 @@ mod tests {
         // Connected again: nothing new.
         let again = preview(&card, &library, &conn, |_, _| {}).unwrap();
         assert_eq!((again.new, again.already), (0, 3));
+    }
+
+    #[test]
+    fn a_companion_imported_alone_comes_back_with_its_photo() {
+        let _serial = serial();
+        let dir = tempfile::tempdir().unwrap();
+        let card = card(dir.path());
+        let library = dir.path().join("library");
+        fs::create_dir_all(&library).unwrap();
+        let conn = index(dir.path());
+        let folder = card.join("DCIM/100APPLE");
+        let fp = |name: &str| fingerprint::fingerprint(&folder.join(name)).unwrap();
+        // An import copied the Live Photo's video but not its photo, and the
+        // plain photo, both since deleted from the library.
+        let mut history = History::open(&library, "dev1").unwrap();
+        history.add(&fp("IMG_0001.MOV")).unwrap();
+        history.add(&fp("IMG_0002.JPG")).unwrap();
+        drop(history);
+
+        let card = card.to_string_lossy().into_owned();
+        let shown = preview(&card, &library, &conn, |_, _| {}).unwrap();
+        // The video comes back with its photo; the deleted photo stays out.
+        assert_eq!((shown.new, shown.already), (2, 1));
+        let live = shown.tiles.iter().find(|tile| tile.live).unwrap();
+        assert!(!live.already);
+        assert!(shown.tiles.iter().find(|tile| !tile.live).unwrap().already);
+    }
+
+    #[test]
+    fn a_copy_that_got_there_is_not_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("IMG_1.CR2");
+        fs::write(&source, b"raw bytes").unwrap();
+        let fingerprint = fingerprint::fingerprint(&source).unwrap();
+        let target = dir.path().join("out/IMG_1.CR2");
+        let cancel = AtomicBool::new(false);
+        copy_checked(&source, &target, &fingerprint, &cancel, |_| {}).unwrap();
+        // Tried again after an answer was lost: done, nothing left behind.
+        copy_checked(&source, &target, &fingerprint, &cancel, |_| {}).unwrap();
+        assert_eq!(fs::read_dir(target.parent().unwrap()).unwrap().count(), 1);
+        // Another file of that name is still refused.
+        fs::write(&target, b"other").unwrap();
+        let err = copy_checked(&source, &target, &fingerprint, &cancel, |_| {}).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
     }
 
     #[test]
