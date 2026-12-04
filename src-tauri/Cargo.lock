@@ -3395,6 +3395,7 @@ dependencies = [
  "ureq",
  "walkdir",
  "windows 0.61.3",
+ "windows-collections 0.2.0",
 ]
 
 [[package]]

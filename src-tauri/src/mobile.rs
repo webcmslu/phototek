@@ -29,6 +29,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            crate::share::share_downloads,
             is_television,
             schedule_phone_backup,
             phone_name,

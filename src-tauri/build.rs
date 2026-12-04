@@ -11,6 +11,16 @@ fn main() {
             .flag("-mmacosx-version-min=11.0")
             .warnings(true)
             .compile("camera_macos");
+        // The share menu (src/share_macos.m).
+        println!("cargo:rerun-if-changed=src/share_macos.m");
+        cc::Build::new()
+            .file("src/share_macos.m")
+            .flag("-fobjc-arc")
+            .flag("-fmodules")
+            .flag("-mmacosx-version-min=11.0")
+            .warnings(true)
+            .compile("share_macos");
+        println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=ImageCaptureCore");
         println!("cargo:rustc-link-lib=framework=Foundation");
     }

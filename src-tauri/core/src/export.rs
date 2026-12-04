@@ -113,6 +113,39 @@ fn export_one(root: &Path, item: &ExportItem, dest: &Path, size: Size) -> Result
     Ok(())
 }
 
+/// What sharing a photo sends (see [`for_sharing`]).
+#[derive(Debug)]
+pub enum Shared {
+    /// The file as it is.
+    AsIs,
+    /// A JPEG drawn with the edit, named `name`.
+    Jpeg { name: String, bytes: Vec<u8> },
+}
+
+/// What to send when `item` is shared: the file itself when anyone can open
+/// it as it is (a video, or a JPEG, PNG, WebP or GIF without an edit), else
+/// a full-size JPEG with the edit drawn in (HEIC and RAW files, edited photos).
+pub fn for_sharing(root: &Path, item: &ExportItem) -> Result<Shared, ThumbError> {
+    let source = root.join(&item.rel_path);
+    let edited = item.edit.as_ref().is_some_and(|e| *e != Edit::default());
+    if item.video || (!edited && thumbs::is_web_image(&source).is_some()) {
+        return Ok(Shared::AsIs);
+    }
+    let mut picture = thumbs::decode_upright(&source, item.orientation)?;
+    if let Some(edit) = &item.edit {
+        picture = apply_edit(picture, edit);
+    }
+    let mut bytes = Vec::new();
+    JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY).encode_image(&picture)?;
+    let stem = Path::new(&item.rel_path)
+        .file_stem()
+        .map_or_else(|| "photo".into(), |stem| stem.to_string_lossy());
+    Ok(Shared::Jpeg {
+        name: format!("{stem}.jpg"),
+        bytes,
+    })
+}
+
 fn copy(source: &Path, dest: &Path, name: &str) -> io::Result<PathBuf> {
     let target = free_path(dest, name);
     fs::copy(source, &target)?;
@@ -309,6 +342,48 @@ mod tests {
         .get_pixel(0, 0)
         .0;
         assert!(r == g && g == b);
+    }
+
+    #[test]
+    fn sharing_sends_files_as_they_are_unless_edited_or_unusual() {
+        let dir = tempfile::tempdir().unwrap();
+        picture().save(dir.path().join("a.jpg")).unwrap();
+        picture().save(dir.path().join("b.tiff")).unwrap();
+        let item = |rel_path: &str, edit: Option<Edit>| ExportItem {
+            rel_path: rel_path.into(),
+            orientation: None,
+            video: false,
+            sort_date: 0,
+            edit,
+        };
+        assert!(matches!(
+            for_sharing(dir.path(), &item("a.jpg", None)).unwrap(),
+            Shared::AsIs
+        ));
+        assert!(matches!(
+            for_sharing(dir.path(), &item("a.jpg", Some(Edit::default()))).unwrap(),
+            Shared::AsIs
+        ));
+        let Shared::Jpeg { name, bytes } = for_sharing(
+            dir.path(),
+            &item(
+                "a.jpg",
+                Some(Edit {
+                    rotate: 90,
+                    ..edit()
+                }),
+            ),
+        )
+        .unwrap() else {
+            panic!("an edited photo is drawn");
+        };
+        assert_eq!(name, "a.jpg");
+        assert!(bytes.starts_with(&[0xFF, 0xD8]));
+        let Shared::Jpeg { name, .. } = for_sharing(dir.path(), &item("b.tiff", None)).unwrap()
+        else {
+            panic!("a TIFF becomes a JPEG");
+        };
+        assert_eq!(name, "b.jpg");
     }
 
     #[test]

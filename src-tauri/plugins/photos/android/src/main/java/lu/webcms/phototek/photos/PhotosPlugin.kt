@@ -8,13 +8,16 @@ import android.app.Activity
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
+import android.content.ClipData
 import android.content.ContentUris
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.IntentSenderRequest
+import androidx.core.content.FileProvider
 import app.tauri.PermissionState
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -46,6 +49,11 @@ class ScheduleArgs {
 @InvokeArg
 class ProductArgs {
   lateinit var id: String
+}
+
+@InvokeArg
+class ShareArgs {
+  var paths: List<String> = emptyList()
 }
 
 @InvokeArg
@@ -196,6 +204,46 @@ class PhotosPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   /** True on a TV (Android TV, Google TV). */
+  /**
+   * Opens the share sheet with files from the app's cache, which the app
+   * receiving them may read through the FileProvider.
+   */
+  @Command
+  fun share(invoke: Invoke) {
+    val args = invoke.parseArgs(ShareArgs::class.java)
+    try {
+      val authority = activity.packageName + ".fileprovider"
+      val uris = ArrayList(args.paths.map { FileProvider.getUriForFile(activity, authority, File(it)) })
+      if (uris.isEmpty()) {
+        invoke.resolve()
+        return
+      }
+      val types = uris.map { activity.contentResolver.getType(it) ?: "application/octet-stream" }
+      val kinds = types.map { it.substringBefore('/') }.toSet()
+      val type = when {
+        types.toSet().size == 1 -> types[0]
+        kinds.size == 1 -> kinds.first() + "/*"
+        else -> "*/*"
+      }
+      val send = if (uris.size == 1) {
+        Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+      } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+      }
+      send.type = type
+      // The clip lets the sheet show a preview and passes the permission on.
+      val clip = ClipData.newUri(activity.contentResolver, "Phototek", uris[0])
+      uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+      send.clipData = clip
+      send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      activity.runOnUiThread { activity.startActivity(chooser) }
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject(e.message ?: "The photos can't be shared.")
+    }
+  }
+
   @Command
   fun isTelevision(invoke: Invoke) {
     val modes = activity.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager

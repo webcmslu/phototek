@@ -17,13 +17,22 @@ class DeleteArgs: Decodable {
   let ids: [String]
 }
 
+class ShareArgs: Decodable {
+  let paths: [String]
+  /// Where the button is (x, y, width, height in the page): an iPad shows
+  /// the share sheet as a bubble pointing at it.
+  let anchor: [Double]
+}
+
 class PhotosPlugin: Plugin {
   /// Extra time iOS gives when the app leaves the screen, so that a backup
   /// in progress goes on for a while (backing up while the app is closed
   /// needs a background task, still to do).
   private var extraTime: UIBackgroundTaskIdentifier = .invalid
+  private weak var webview: WKWebView?
 
   override func load(webview: WKWebView) {
+    self.webview = webview
     Store.listen()
     let center = NotificationCenter.default
     center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -141,6 +150,27 @@ class PhotosPlugin: Plugin {
   @objc public func storeProduct(_ invoke: Invoke) throws { try Store.product(invoke) }
   @objc public func storeBuy(_ invoke: Invoke) throws { try Store.buy(invoke) }
   @objc public func storeRestore(_ invoke: Invoke) throws { try Store.restore(invoke) }
+
+  /// Opens the share sheet with files from the app's cache.
+  @objc public func share(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ShareArgs.self)
+    let urls = args.paths.map { URL(fileURLWithPath: $0) }
+    DispatchQueue.main.async {
+      guard !urls.isEmpty, let controller = self.manager.viewController else {
+        invoke.resolve()
+        return
+      }
+      let sheet = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+      if let popover = sheet.popoverPresentationController {
+        let view: UIView = self.webview ?? controller.view
+        let a = args.anchor.count == 4 ? args.anchor : [0, 0, 0, 0]
+        popover.sourceView = view
+        popover.sourceRect = CGRect(x: a[0], y: a[1], width: max(a[2], 1), height: max(a[3], 1))
+      }
+      controller.present(sheet, animated: true)
+      invoke.resolve()
+    }
+  }
 
   /// Never a TV on iOS (Apple TV has no web view).
   @objc public func isTelevision(_ invoke: Invoke) {

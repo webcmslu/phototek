@@ -13,8 +13,12 @@
   import { errorText, t, tn } from "./i18n";
   import { appWindow as getCurrentWindow, inPhoneApp } from "./platform";
   import {
+    anchorOf,
     applyEditToOriginal,
     autoEnhance,
+    canShare,
+    ShareAgain,
+    sharePhotos,
     photoDetails,
     photoShooting,
     photoUrl,
@@ -289,6 +293,27 @@
     }
     await apply([{ op: "edit", photo: current.fingerprint, edit: isNeutral(edit) ? null : edit }]);
     flash(edit.enhance ? t("✨ Enhanced") : t("Enhancement removed"));
+  }
+
+  /** True while the photo is being got ready for the share menu. */
+  let sharing = $state(false);
+
+  /** Opens the system's share menu with the photo, next to the button. */
+  async function share(event: MouseEvent) {
+    const current = photo;
+    if (!current || sharing) return;
+    const anchor = anchorOf(event.currentTarget as Element);
+    sharing = true;
+    try {
+      await sharePhotos(pages.libraryPath, [current.fingerprint], anchor);
+    } catch (e) {
+      notice =
+        e instanceof ShareAgain
+          ? t("The photo is ready: click Share again.")
+          : t("Couldn't share the photo: {detail}", { detail: errorText(e) });
+    } finally {
+      sharing = false;
+    }
   }
 
   /** Shows `text` over the photo for a moment. */
@@ -982,6 +1007,11 @@
       <button onclick={() => (showStrip = !showStrip)} aria-pressed={showStrip} title={t("Filmstrip (T)")}>
         ▭▭▭
       </button>
+      {#if canShare}
+        <button class:busy={sharing} onclick={share} disabled={!photo || sharing} title={t("Share")} aria-label={t("Share")}>
+          <svg class="share-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M6.5 6 10 2.5 13.5 6M6.5 9H5a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 15 9h-1.5" /></svg>
+        </button>
+      {/if}
       <button onclick={() => (showInfo = !showInfo)} aria-pressed={showInfo} title={t("Info (I)")}>ⓘ</button>
     </div>
     {/if}
@@ -1146,6 +1176,11 @@
             aria-pressed={!!photo?.edit?.enhance}
             aria-label={t("Enhance")}>✨</button
           >
+          {#if canShare}
+            <button class:busy={sharing} onclick={share} disabled={!photo || sharing} aria-label={t("Share")}>
+              <svg class="share-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M6.5 6 10 2.5 13.5 6M6.5 9H5a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 15 9h-1.5" /></svg>
+            </button>
+          {/if}
           <button onclick={() => (showInfo = !showInfo)} aria-pressed={showInfo} aria-label={t("Info")}>ⓘ</button>
           {#if photo?.liveVideo}
             <button onclick={togglePlay} aria-pressed={livePlaying}>LIVE</button>
@@ -1495,7 +1530,8 @@
     box-shadow: inset 0 0 0 1px rgb(255 204 0 / 0.7);
   }
 
-  .bar button.wand.busy {
+  .bar button.wand.busy,
+  button.busy .share-icon {
     animation: pulse 0.8s ease-in-out infinite alternate;
   }
 
@@ -1944,6 +1980,17 @@
 
   .phone-bottom .strip {
     background: none;
+  }
+
+  .share-icon {
+    width: 1.1em;
+    height: 1.1em;
+    vertical-align: -0.15em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .phone-tools {

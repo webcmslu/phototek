@@ -49,6 +49,11 @@
     type Gear,
     type Memory,
     type Person,
+    anchorOf,
+    canShare,
+    MAX_SHARED,
+    ShareAgain,
+    sharePhotos,
   } from "./api";
   import CollectionsView, { type PinnedTile } from "./CollectionsView.svelte";
   import MemoryPlayer from "./MemoryPlayer.svelte";
@@ -1536,6 +1541,31 @@
     exporting = photos.flatMap((photo) => (photo ? [photo.fingerprint] : []));
   }
 
+  /** True while the selected photos are being got ready for the share menu. */
+  let sharingSelection = $state(false);
+
+  /** Opens the system's share menu with the selected photos. */
+  async function shareSelection(event?: MouseEvent) {
+    if (sharingSelection) return;
+    const anchor = anchorOf(event?.currentTarget as Element | undefined);
+    const target = pages;
+    sharingSelection = true;
+    try {
+      const indices = [...selected].sort((a, b) => a - b);
+      if (indices.length > MAX_SHARED) {
+        error = t("At most {n} photos can be shared at once.", { n: MAX_SHARED });
+        return;
+      }
+      const photos = await Promise.all(indices.map((index) => target.load(index)));
+      if (target !== pages) return;
+      await sharePhotos(library.path, photos.flatMap((photo) => (photo ? [photo.fingerprint] : [])), anchor);
+    } catch (e) {
+      error = e instanceof ShareAgain ? t("The photos are ready: click Share again.") : t("Couldn't share the photos: {detail}", { detail: errorText(e) });
+    } finally {
+      sharingSelection = false;
+    }
+  }
+
   async function revealSelected() {
     const [index] = selected;
     const photo = index === undefined ? null : await pages.load(index);
@@ -1709,6 +1739,7 @@
     entries.push(
       "-",
       { label: REVEAL_LABEL, enabled: online && one, action: revealSelected },
+      ...(canShare ? [{ label: t("Share…"), enabled: online, action: () => shareSelection() }] : []),
       { label: t("Export…"), enabled: online, action: exportSelection },
     );
     showMenu(event, entries);
@@ -2272,6 +2303,11 @@
           </button>
           {#if selected.size === 1}
             <button class="secondary" disabled={!online} onclick={revealSelected}>{REVEAL_LABEL}</button>
+          {/if}
+          {#if canShare}
+            <button class="secondary" disabled={!online || sharingSelection} onclick={shareSelection}>
+              {sharingSelection ? t("Preparing…") : t("Share…")}
+            </button>
           {/if}
           <button
             class="secondary"

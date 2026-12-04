@@ -11,7 +11,7 @@ use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use phototek_core::thumbs::ThumbSize;
-use phototek_core::{db, media_server, metadata, thumbs};
+use phototek_core::{db, export, media_server, metadata, thumbs};
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 
@@ -113,6 +113,10 @@ pub struct PhotoArgs {
     /// orientation (Chromium before 81, as on LG TVs of 2020): photos stored
     /// on their side come re-encoded upright.
     upright: Option<String>,
+    /// Present when the photo is being shared: what is sent is the file if
+    /// anyone can open it as it is, else a JPEG with the edit drawn in (see
+    /// `export::for_sharing`), named in `Content-Disposition`.
+    share: Option<String>,
 }
 
 pub async fn photo(
@@ -129,6 +133,9 @@ pub async fn photo(
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
     tokio::task::spawn_blocking(move || {
+        if args.share.is_some() {
+            return shared(&library, &fingerprint);
+        }
         let Ok((source, orientation)) = original(&library, &fingerprint) else {
             return StatusCode::NOT_FOUND.into_response();
         };
@@ -162,6 +169,68 @@ pub async fn photo(
     })
     .await
     .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// A photo or video to share, with its name (see `PhotoArgs::share`).
+fn shared(library: &Library, fingerprint: &str) -> Response {
+    let item = library
+        .index()
+        .ok()
+        .and_then(|conn| db::export_items(&conn, &[fingerprint.to_owned()]).ok())
+        .and_then(|items| items.into_iter().next());
+    let Some(item) = item else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let source = library.root().join(&item.rel_path);
+    let prepared = {
+        let _permit = library.decoding();
+        export::for_sharing(library.root(), &item)
+    };
+    let (name, mime, bytes) = match prepared {
+        Ok(export::Shared::Jpeg { name, bytes }) => (name, "image/jpeg", bytes),
+        Ok(export::Shared::AsIs) => {
+            let Ok(bytes) = fs::read(&source) else {
+                return StatusCode::NOT_FOUND.into_response();
+            };
+            let name = source
+                .file_name()
+                .map_or_else(|| "photo".into(), |n| n.to_string_lossy().into_owned());
+            let mime = thumbs::is_web_image(&source).unwrap_or(media_server::mime_of(&source));
+            (name, mime, bytes)
+        }
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    };
+    (
+        [
+            (header::CONTENT_TYPE, mime.to_owned()),
+            (header::CONTENT_DISPOSITION, attachment(&name)),
+            (header::CACHE_CONTROL, "private, no-store".to_owned()),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+/// `Content-Disposition` for a download named `name` (any characters).
+fn attachment(name: &str) -> String {
+    let ascii: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_graphic() && c != '"' && c != '\\' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let encoded: String = name
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'_' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}")
 }
 
 /// A video, streamed from the file: the part asked for (that is how players

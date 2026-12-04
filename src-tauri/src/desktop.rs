@@ -1548,6 +1548,50 @@ fn export_photos(
     .map_err(|e| format!("Couldn't write to {dest}: {e}"))
 }
 
+/// Opens the system's share menu with photos of the library on this
+/// computer (see share.rs).
+#[tauri::command(async)]
+fn share_photos(
+    app: AppHandle,
+    webview: tauri::Webview,
+    path: String,
+    photos: Vec<String>,
+    anchor: Option<crate::share::Anchor>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if photos.len() > crate::share::MAX {
+        return Err(format!(
+            "At most {} photos can be shared at once.",
+            crate::share::MAX
+        ));
+    }
+    let root = Path::new(&path);
+    if !root.is_dir() {
+        return Err("The library can't be reached right now.".into());
+    }
+    let items =
+        db::export_items(&open_index(&state, &path)?, &photos).map_err(|e| e.to_string())?;
+    let mut folder = None;
+    let mut files = Vec::new();
+    for item in &items {
+        match export::for_sharing(root, item).map_err(|e| e.to_string())? {
+            export::Shared::AsIs => files.push(root.join(&item.rel_path)),
+            export::Shared::Jpeg { name, bytes } => {
+                if folder.is_none() {
+                    folder = Some(crate::share::new_folder(&app)?);
+                }
+                let target = crate::share::free_name(folder.as_ref().unwrap(), &name);
+                std::fs::write(&target, bytes).map_err(|e| e.to_string())?;
+                files.push(target);
+            }
+        }
+    }
+    if files.is_empty() {
+        return Ok(());
+    }
+    crate::share::show(&app, &webview, files, anchor.unwrap_or_default())
+}
+
 /// Stops the export, or the moving of duplicates, that is running.
 #[tauri::command]
 fn cancel_job(state: State<'_, AppState>) {
@@ -1987,6 +2031,8 @@ pub fn run() {
             });
         })
         .invoke_handler(tauri::generate_handler![
+            share_photos,
+            crate::share::share_downloads,
             open_library,
             media_base,
             list_recent_libraries,

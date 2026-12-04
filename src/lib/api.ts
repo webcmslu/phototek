@@ -14,7 +14,7 @@ import {
   type UnlistenFn,
 } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
-import { server } from "./platform";
+import { inBrowser, server } from "./platform";
 
 // In the desktop app, commands are Tauri commands. With a Phototek server
 // (in a browser it served, or chosen in the app), they are
@@ -302,6 +302,107 @@ export function exportPhotos(
   size: ExportSize,
 ): Promise<ExportSummary> {
   return invoke("export_photos", { path, photos, dest, size });
+}
+
+// --- Sharing: the system's share menu (see src-tauri/src/share.rs) ---
+
+/** Where the button that asked is: the menu points at it (macOS, iPad). */
+export interface ShareAnchor {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The most photos shared at once (as in share.rs). */
+export const MAX_SHARED = 200;
+
+const browserCanShareFiles = (() => {
+  try {
+    return (
+      inBrowser &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({
+        files: [new File([""], "photo.jpg", { type: "image/jpeg" })],
+      })
+    );
+  } catch {
+    return false;
+  }
+})();
+
+/**
+ * True where there is a share menu: macOS, Windows, the phone app, and
+ * browsers that can share files. Linux has none.
+ */
+export const canShare = inBrowser
+  ? browserCanShareFiles
+  : typeof navigator === "undefined" ||
+    !/Linux/.test(navigator.userAgent) ||
+    /Android/.test(navigator.userAgent);
+
+/** The anchor for a share menu opened by `element`. */
+export function anchorOf(element: Element | null | undefined): ShareAnchor | null {
+  if (!element) return null;
+  const { x, y, width, height } = element.getBoundingClientRect();
+  return { x, y, width, height };
+}
+
+// In a browser, files fetched for a share the browser refused (it allows
+// one only right after a click, and fetching took too long): the next
+// click shares them at once.
+let fetchedForShare: { key: string; files: File[] } | null = null;
+
+/** Thrown when the files are ready but the browser wants another click. */
+export class ShareAgain extends Error {}
+
+/**
+ * Opens the system's share menu with photos: the files as they are, or
+ * JPEGs with the edit drawn in (HEIC, RAW, edited photos).
+ */
+export async function sharePhotos(
+  path: string,
+  photos: string[],
+  anchor: ShareAnchor | null = null,
+): Promise<void> {
+  const remote = server();
+  if (!remote) return tauriInvoke("share_photos", { path, photos, anchor });
+  const urls = photos.map((fingerprint) => {
+    const url = convertFileSrc(fingerprint, "photo");
+    return `${url}${url.includes("?") ? "&" : "?"}share=1`;
+  });
+  if (!inBrowser) return tauriInvoke("share_downloads", { urls, anchor });
+
+  const key = photos.join(",");
+  let files = fetchedForShare?.key === key ? fetchedForShare.files : null;
+  if (!files) {
+    files = await Promise.all(
+      urls.map(async (url, i) => {
+        const response = await fetch(url);
+        if (!response.ok)
+          throw new Error(`${response.status} ${response.statusText}`);
+        const disposition = response.headers.get("Content-Disposition") ?? "";
+        const match = /filename\*=UTF-8''([^;]+)/.exec(disposition);
+        const name = match
+          ? decodeURIComponent(match[1])
+          : `photo-${i + 1}.jpg`;
+        const blob = await response.blob();
+        return new File([blob], name, { type: blob.type });
+      }),
+    );
+  }
+  try {
+    await navigator.share({ files });
+    fetchedForShare = null;
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "NotAllowedError") {
+      fetchedForShare = { key, files };
+      throw new ShareAgain();
+    }
+    // Closing the menu without sending is not a problem.
+    if (e instanceof DOMException && e.name === "AbortError") return;
+    throw e;
+  }
 }
 
 /** Stops the export, or the moving of duplicates, that is running. */

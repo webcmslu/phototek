@@ -105,4 +105,13 @@ impl<R: Runtime> Photos<R> {
         let name: Name = self.0.run_mobile_plugin("deviceName", ())?;
         Ok(name.name)
     }
+
+    /// Opens the share sheet with these files (from the app's cache); on an
+    /// iPad it points at `anchor` (x, y, width, height in the page).
+    pub fn share(&self, paths: &[String], anchor: [f64; 4]) -> crate::Result<()> {
+        let _: serde_json::Value = self
+            .0
+            .run_mobile_plugin("share", json!({ "paths": paths, "anchor": anchor }))?;
+        Ok(())
+    }
 }
