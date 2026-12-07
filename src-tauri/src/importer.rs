@@ -45,8 +45,12 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(150);
 const BUFFER: usize = 1 << 20;
 /// How often a copy that lost sight of its folder is tried again, after
 /// waiting this long (twice as long the second time…).
-const RETRIES: u32 = 3;
+const RETRIES: u32 = 4;
 const RETRY_PAUSE: Duration = Duration::from_secs(1);
+/// Files that still failed are tried once more at the end, after this pause:
+/// a Mac's SMB client can lose sight of a folder for longer than the retries
+/// above, and a second import always got them in.
+const LAST_PASS_PAUSE: Duration = Duration::from_secs(10);
 
 /// A memory card or camera that shows up as a drive with a `DCIM` folder
 /// (the folder every camera stores its photos in), or on a Mac or a PC a
@@ -1051,107 +1055,137 @@ pub fn import(
     for item in &survey.new {
         by_group.entry(item.group).or_default().push(item);
     }
-    for item in &survey.new {
-        if cancel.load(Ordering::Relaxed) {
-            summary.cancelled = true;
-            break;
-        }
-        let (dir, suffix) = stems.entry(item.group).or_insert_with(|| {
-            let label = labels
-                .get(&slot_key(layout, item.taken))
-                .map_or("", String::as_str);
-            let wanted = match &folder_part {
-                Some(name) => Path::new(name).join(layout_path(layout, item.taken, label)),
-                None => layout_path(layout, item.taken, label),
-            };
-            // A folder whose name is already there in another Unicode form
-            // is used as it is; else the copy says what went wrong.
-            let dir = existing_dir(library, &wanted).unwrap_or_else(|_| library.join(&wanted));
-            let places: Vec<(PathBuf, &str)> = by_group[&item.group]
-                .iter()
-                .map(|i| (i.place(raw_files), i.name.as_str()))
-                .collect();
-            let suffix = free_suffix(&dir, &places);
-            (dir, suffix)
-        });
-        let mut target = dir
-            .join(item.place(raw_files))
-            .join(with_suffix(&item.name, *suffix));
-        let copied = match (&item.origin, &item.fingerprint) {
-            (Origin::File(path), Some(fingerprint)) => {
-                let mut attempt = 0;
-                loop {
-                    let start = progress.bytes;
-                    let result = copy_checked(path, &target, fingerprint, cancel, |chunk| {
-                        progress.bytes += chunk;
-                        if last_progress.elapsed() >= PROGRESS_INTERVAL {
-                            last_progress = Instant::now();
-                            on_progress(progress);
-                        }
-                    });
-                    // A network share sometimes loses sight of the folder for
-                    // a moment ("No such file", then "File exists" on making
-                    // it again): looked up again and tried again.
-                    let passing = matches!(&result, Err(e) if matches!(
-                        e.kind(),
-                        io::ErrorKind::NotFound | io::ErrorKind::AlreadyExists
-                    ));
-                    if !passing || attempt == RETRIES {
-                        break result.map(|()| Some(fingerprint.clone()));
-                    }
-                    attempt += 1;
-                    progress.bytes = start;
-                    std::thread::sleep(RETRY_PAUSE * attempt);
-                    if let Some(found) = dir
-                        .strip_prefix(library)
-                        .ok()
-                        .and_then(|wanted| existing_dir(library, wanted).ok())
-                    {
-                        *dir = found;
-                        target = dir
-                            .join(item.place(raw_files))
-                            .join(with_suffix(&item.name, *suffix));
-                    }
-                }
-            }
-            (Origin::File(_), None) => Err(io::Error::other("not read")),
-            (Origin::Camera { device, index }, _) => {
-                let copied = download_checked(device, *index, item, &target, cancel, &mut known);
-                progress.bytes += item.size;
-                copied
-            }
-        };
-        match copied {
-            Ok(Some(fingerprint)) => {
-                history.add(&fingerprint)?;
-                if let Some(key) = &item.key {
-                    history.add(key)?;
-                    // Which library file the device's file became, so that it
-                    // can be deleted from the device once that is checked.
-                    history.add(&format!("m:{key}\t{fingerprint}"))?;
-                }
-                summary.imported += 1;
-                summary.bytes += item.size;
-            }
-            Ok(None) => {
-                // Already in the library under another name: not copied, and
-                // remembered so that it is not offered again.
-                if let Some(key) = &item.key {
-                    history.add(key)?;
-                }
-                summary.already += 1;
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+    let mut queue: Vec<&Item> = survey.new.iter().collect();
+    let mut last_pass = false;
+    loop {
+        // Failed in the first pass, with why: tried again in the last one.
+        let mut again: Vec<(&Item, String)> = Vec::new();
+        for item in queue {
+            if cancel.load(Ordering::Relaxed) {
                 summary.cancelled = true;
                 break;
             }
-            Err(e) => summary.failed.push((item.name.clone(), e.to_string())),
+            let item_start = progress.bytes;
+            let (dir, suffix) = stems.entry(item.group).or_insert_with(|| {
+                let label = labels
+                    .get(&slot_key(layout, item.taken))
+                    .map_or("", String::as_str);
+                let wanted = match &folder_part {
+                    Some(name) => Path::new(name).join(layout_path(layout, item.taken, label)),
+                    None => layout_path(layout, item.taken, label),
+                };
+                // A folder whose name is already there in another Unicode form
+                // is used as it is; else the copy says what went wrong.
+                let dir = existing_dir(library, &wanted).unwrap_or_else(|_| library.join(&wanted));
+                let places: Vec<(PathBuf, &str)> = by_group[&item.group]
+                    .iter()
+                    .map(|i| (i.place(raw_files), i.name.as_str()))
+                    .collect();
+                let suffix = free_suffix(&dir, &places);
+                (dir, suffix)
+            });
+            let mut target = dir
+                .join(item.place(raw_files))
+                .join(with_suffix(&item.name, *suffix));
+            let copied = match (&item.origin, &item.fingerprint) {
+                (Origin::File(path), Some(fingerprint)) => {
+                    let mut attempt = 0;
+                    loop {
+                        let start = progress.bytes;
+                        let result = copy_checked(path, &target, fingerprint, cancel, |chunk| {
+                            progress.bytes += chunk;
+                            if last_progress.elapsed() >= PROGRESS_INTERVAL {
+                                last_progress = Instant::now();
+                                on_progress(progress);
+                            }
+                        });
+                        // A network share sometimes loses sight of the folder for
+                        // a moment ("No such file", then "File exists" on making
+                        // it again): looked up again and tried again.
+                        let passing = matches!(&result, Err(e) if matches!(
+                            e.kind(),
+                            io::ErrorKind::NotFound | io::ErrorKind::AlreadyExists
+                        ));
+                        if !passing || attempt == RETRIES {
+                            break result.map(|()| Some(fingerprint.clone()));
+                        }
+                        attempt += 1;
+                        progress.bytes = start;
+                        std::thread::sleep(RETRY_PAUSE * attempt);
+                        // The folder and its subfolder (cr2/…) are both looked
+                        // up again: either can be the one the share lost.
+                        if let Ok(wanted) = dir.strip_prefix(library).map(Path::to_path_buf) {
+                            if let Ok(found) = existing_dir(library, &wanted) {
+                                *dir = found;
+                            }
+                            let place = item.place(raw_files);
+                            let folder = existing_dir(library, &wanted.join(&place))
+                                .unwrap_or_else(|_| dir.join(&place));
+                            target = folder.join(with_suffix(&item.name, *suffix));
+                        }
+                    }
+                }
+                (Origin::File(_), None) => Err(io::Error::other("not read")),
+                (Origin::Camera { device, index }, _) => {
+                    let copied =
+                        download_checked(device, *index, item, &target, cancel, &mut known);
+                    progress.bytes += item.size;
+                    copied
+                }
+            };
+            match copied {
+                Ok(Some(fingerprint)) => {
+                    history.add(&fingerprint)?;
+                    if let Some(key) = &item.key {
+                        history.add(key)?;
+                        // Which library file the device's file became, so that it
+                        // can be deleted from the device once that is checked.
+                        history.add(&format!("m:{key}\t{fingerprint}"))?;
+                    }
+                    summary.imported += 1;
+                    summary.bytes += item.size;
+                }
+                Ok(None) => {
+                    // Already in the library under another name: not copied, and
+                    // remembered so that it is not offered again.
+                    if let Some(key) = &item.key {
+                        history.add(key)?;
+                    }
+                    summary.already += 1;
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    summary.cancelled = true;
+                    break;
+                }
+                Err(e) if !last_pass => {
+                    progress.bytes = item_start;
+                    again.push((item, e.to_string()));
+                    continue;
+                }
+                Err(e) => summary.failed.push((item.name.clone(), e.to_string())),
+            }
+            progress.done += 1;
+            if last_progress.elapsed() >= PROGRESS_INTERVAL {
+                last_progress = Instant::now();
+                on_progress(progress);
+            }
         }
-        progress.done += 1;
-        if last_progress.elapsed() >= PROGRESS_INTERVAL {
-            last_progress = Instant::now();
+        if !summary.cancelled && !again.is_empty() && !last_pass {
             on_progress(progress);
+            if wait(LAST_PASS_PAUSE, cancel) {
+                last_pass = true;
+                queue = again.iter().map(|(item, _)| *item).collect();
+                continue;
+            }
+            summary.cancelled = true;
         }
+        // Not tried again (cancelled): still reported.
+        summary.failed.extend(
+            again
+                .into_iter()
+                .map(|(item, why)| (item.name.clone(), why)),
+        );
+        break;
     }
     on_progress(progress);
     Ok(summary)
@@ -1663,6 +1697,20 @@ fn copy_checked(
         let _ = fs::remove_file(&partial);
     }
     result
+}
+
+/// Waits `pause`, or less if the import is cancelled: whether it waited all of it.
+fn wait(pause: Duration, cancel: &AtomicBool) -> bool {
+    let until = Instant::now() + pause;
+    while Instant::now() < until {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        std::thread::sleep(
+            Duration::from_millis(100).min(until.saturating_duration_since(Instant::now())),
+        );
+    }
+    true
 }
 
 /// Whether `target` is the file with that fingerprint.
