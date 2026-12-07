@@ -161,7 +161,12 @@ class PhotosPlugin: Plugin {
         return
       }
       let sheet = UIActivityViewController(activityItems: urls, applicationActivities: nil)
-      if let popover = sheet.popoverPresentationController {
+      // iPad: a popover from the button. iPhone: the usual sheet from the
+      // bottom; since iOS 26 an anchor there makes a narrow popover instead,
+      // cut off at the screen's edge.
+      if UIDevice.current.userInterfaceIdiom == .pad,
+        let popover = sheet.popoverPresentationController
+      {
         let view: UIView = self.webview ?? controller.view
         let a = args.anchor.count == 4 ? args.anchor : [0, 0, 0, 0]
         popover.sourceView = view

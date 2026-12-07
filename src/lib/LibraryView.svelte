@@ -312,6 +312,9 @@
   let searchOpen = $state(false);
   let toolsOpen = $state(false);
   let chromeHidden = $state(false);
+  // Heights of the floating bars, which the photos scroll under.
+  let topHeight = $state(0);
+  let toolbarHeight = $state(0);
   const scrolledTo = new WeakMap<EventTarget, number>();
   const phoneWidth = () => matchMedia("(max-width: 700px)").matches;
 
@@ -1790,9 +1793,18 @@
 
 <div
   class="library"
-  class:chrome-hidden={chromeHidden && selected.size === 0 && !selecting && !searchOpen && !toolsOpen}
+  class:chrome-hidden={chromeHidden &&
+    selected.size === 0 &&
+    !selecting &&
+    !searchOpen &&
+    !toolsOpen &&
+    listing.kind !== "person"}
+  style:--top-h="{topHeight}px"
+  style:--bars="{topHeight + toolbarHeight}px"
   onscrollcapture={onLibraryScroll}
 >
+  <!-- On a phone, the bars float over the photos (see the 700px media query). -->
+  <div class="top-bars" bind:offsetHeight={topHeight}>
   <header class:searching={searchOpen || searchText !== ""}>
     <!-- On a phone, the sidebar is a drawer behind this button. -->
     <button
@@ -1965,6 +1977,7 @@
       )}
     </p>
   {/if}
+  </div>
 
   <div class="body">
     {#if drawerOpen}
@@ -2229,7 +2242,7 @@
           <SimilarView libraryPath={library.path} {revision} canEdit={online && writable} onchanged={refreshAll} />
         </div>
       {:else}
-      <div class="toolbar">
+      <div class="toolbar" bind:offsetHeight={toolbarHeight}>
         {#if selected.size > 0}
           <strong>{t("{n} selected", { n: selected.size })}</strong>
           {#if selecting}
@@ -2866,6 +2879,10 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+  }
+
+  .top-bars {
+    display: contents;
   }
 
   header {
@@ -3664,7 +3681,6 @@
     }
 
     .toolbar {
-      position: relative;
       flex-wrap: wrap;
       padding: 6px 10px;
     }
@@ -3745,33 +3761,82 @@
       color: #fff;
     }
 
-    /* Scrolling down slides the bars away; up brings them back. The status
-       bar's room stays. */
-    header,
+    /* The bars float over the photos, which scroll under them from the
+       top: hiding or showing a bar never moves a photo. Scrolling down
+       slides the bars away, up brings them back; the status bar's room
+       stays. Person listings keep their bars (their hints sit in between). */
+    .library {
+      position: relative;
+    }
+
+    .library::before {
+      content: "";
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 7;
+      height: env(safe-area-inset-top);
+      background: var(--surface);
+    }
+
+    .top-bars {
+      display: block;
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 5;
+      transition: top 0.25s ease;
+    }
+
+    main {
+      position: relative;
+    }
+
     .toolbar {
-      max-height: 120px;
+      position: absolute;
+      top: var(--top-h);
+      left: 0;
+      right: 0;
+      z-index: 4;
+      background: var(--surface);
+      transition: top 0.25s ease;
+    }
+
+    .chrome-hidden .top-bars {
+      top: calc(-1 * var(--top-h));
+    }
+
+    .chrome-hidden .toolbar {
+      top: calc(var(--top-h) - var(--bars));
+    }
+
+    main > .toolbar + :global(*:not(.grid)) {
+      margin-top: var(--bars);
+    }
+
+    main > .map {
+      margin-top: var(--top-h);
+    }
+
+    main > .toolbar + .grid > :global(.frame > .scroller) {
+      padding-top: var(--bars);
+    }
+
+    main > .toolbar + .grid > :global(.scroller) {
+      padding-top: calc(var(--bars) + 20px);
+    }
+
+    main .grid :global(.compact .rail) {
+      top: var(--bars);
       transition:
-        max-height 0.25s ease,
-        padding 0.25s ease,
-        min-height 0.25s ease;
+        top 0.25s ease,
+        opacity 0.35s;
     }
 
-    .chrome-hidden header,
-    .chrome-hidden .toolbar {
-      max-height: 0;
-      min-height: 0;
-      padding-bottom: 0;
-      overflow: hidden;
-      border-bottom-width: 0;
-    }
-
-    .chrome-hidden .toolbar {
-      padding-top: 0;
-    }
-
-    .chrome-hidden header > :global(*),
-    .chrome-hidden .toolbar > :not(.segmented) {
-      visibility: hidden;
+    .chrome-hidden main .grid :global(.compact .rail) {
+      top: env(safe-area-inset-top);
     }
   }
 
