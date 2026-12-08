@@ -162,11 +162,16 @@ class PhotosPlugin: Plugin {
       }
       let sheet = UIActivityViewController(activityItems: urls, applicationActivities: nil)
       // iPad: a popover from the button. iPhone: the usual sheet from the
-      // bottom; since iOS 26 an anchor there makes a narrow popover instead,
-      // cut off at the screen's edge.
-      if UIDevice.current.userInterfaceIdiom == .pad,
-        let popover = sheet.popoverPresentationController
-      {
+      // bottom. On iOS 26 the share sheet defaults to a popover even on an
+      // iPhone, narrow and cut off at the screen's edge, with or without an
+      // anchor (build 19), so the sheet is asked for by name.
+      if UIDevice.current.userInterfaceIdiom != .pad {
+        sheet.modalPresentationStyle = .pageSheet
+        if let detents = sheet.sheetPresentationController {
+          detents.detents = [.medium(), .large()]
+          detents.prefersGrabberVisible = true
+        }
+      } else if let popover = sheet.popoverPresentationController {
         let view: UIView = self.webview ?? controller.view
         let a = args.anchor.count == 4 ? args.anchor : [0, 0, 0, 0]
         popover.sourceView = view

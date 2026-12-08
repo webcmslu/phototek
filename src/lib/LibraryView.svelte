@@ -1560,7 +1560,7 @@
       }
       const photos = await Promise.all(indices.map((index) => target.load(index)));
       if (target !== pages) return;
-      await sharePhotos(library.path, photos.flatMap((photo) => (photo ? [photo.fingerprint] : [])), anchor);
+      await sharePhotos(library.path, photos.flatMap((photo) => (photo ? [photo] : [])), anchor);
     } catch (e) {
       error = e instanceof ShareAgain ? t("The photos are ready: click Share again.") : t("Couldn't share the photos: {detail}", { detail: errorText(e) });
     } finally {

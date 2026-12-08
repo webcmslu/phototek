@@ -362,16 +362,20 @@ export class ShareAgain extends Error {}
  */
 export async function sharePhotos(
   path: string,
-  photos: string[],
+  shared: { fingerprint: string; relPath: string }[],
   anchor: ShareAnchor | null = null,
 ): Promise<void> {
+  const photos = shared.map((photo) => photo.fingerprint);
+  // A server before 1.0.5 doesn't name what it sends: the files are named
+  // after the photos then, not photo-1.jpg, photo-2.jpg…
+  const names = shared.map((photo) => photo.relPath.split("/").pop() ?? "");
   const remote = server();
   if (!remote) return tauriInvoke("share_photos", { path, photos, anchor });
   const urls = photos.map((fingerprint) => {
     const url = convertFileSrc(fingerprint, "photo");
     return `${url}${url.includes("?") ? "&" : "?"}share=1`;
   });
-  if (!inBrowser) return tauriInvoke("share_downloads", { urls, anchor });
+  if (!inBrowser) return tauriInvoke("share_downloads", { urls, names, anchor });
 
   const key = photos.join(",");
   let files = fetchedForShare?.key === key ? fetchedForShare.files : null;
@@ -383,10 +387,10 @@ export async function sharePhotos(
           throw new Error(`${response.status} ${response.statusText}`);
         const disposition = response.headers.get("Content-Disposition") ?? "";
         const match = /filename\*=UTF-8''([^;]+)/.exec(disposition);
+        const blob = await response.blob();
         const name = match
           ? decodeURIComponent(match[1])
-          : `photo-${i + 1}.jpg`;
-        const blob = await response.blob();
+          : fallbackName(names[i], blob.type, i);
         return new File([blob], name, { type: blob.type });
       }),
     );
@@ -403,6 +407,14 @@ export async function sharePhotos(
     if (e instanceof DOMException && e.name === "AbortError") return;
     throw e;
   }
+}
+
+/** A shared file's name when the server gives none: the photo's own, with
+ *  .jpg when the server turned it into a JPEG (HEIC, RAW). */
+function fallbackName(name: string | undefined, type: string, i: number): string {
+  if (!name) return `photo-${i + 1}.jpg`;
+  if (type === "image/jpeg" && !/\.jpe?g$/i.test(name)) return name.replace(/\.[^.]*$/, "") + ".jpg";
+  return name;
 }
 
 /** Stops the export, or the moving of duplicates, that is running. */

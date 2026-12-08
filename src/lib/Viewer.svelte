@@ -305,7 +305,7 @@
     const anchor = anchorOf(event.currentTarget as Element);
     sharing = true;
     try {
-      await sharePhotos(pages.libraryPath, [current.fingerprint], anchor);
+      await sharePhotos(pages.libraryPath, [current], anchor);
     } catch (e) {
       notice =
         e instanceof ShareAgain
@@ -929,7 +929,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="viewer" class:phone={inPhoneApp} role="dialog" aria-modal="true" aria-label={t("Photo viewer")}>
+<div class="viewer" class:phone={inPhoneApp} class:editing role="dialog" aria-modal="true" aria-label={t("Photo viewer")}>
   <div class="main">
     {#if inPhoneApp}
       {#if tools && !editing}
@@ -1918,6 +1918,15 @@
      or Edit as a panel under the photo. */
   .viewer.phone {
     flex-direction: column;
+    /* As in Apple Photos, the photo goes edge to edge, under the notch and
+       the home indicator (a turned phone shows it full height); only the
+       bars and panels over it keep clear of them. */
+    padding: 0;
+  }
+
+  /* The crop handles stay clear of the notch. */
+  .viewer.phone.editing {
+    padding-top: var(--safe-top);
   }
 
   .phone .main {
@@ -1941,7 +1950,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 6px 12px;
+    padding: calc(6px + var(--safe-top)) calc(12px + var(--safe-right)) 6px calc(12px + var(--safe-left));
   }
 
   .phone-top .back {
@@ -1976,6 +1985,7 @@
 
   .phone-bottom {
     bottom: 0;
+    padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
   }
 
   .phone-bottom .strip {
@@ -2037,6 +2047,7 @@
     flex: none;
     box-sizing: border-box;
     border-left: none;
+    padding: 16px calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
     border-radius: 14px 14px 0 0;
     box-shadow: 0 -6px 24px rgb(0 0 0 / 0.5);
     overscroll-behavior: contain;
@@ -2063,7 +2074,7 @@
       bottom: calc(16px + var(--safe-bottom));
       width: 400px;
       max-height: calc(100% - 140px - var(--safe-top) - var(--safe-bottom));
-      padding-bottom: 16px;
+      padding: 16px;
       border-radius: 14px;
     }
   }
@@ -2098,9 +2109,9 @@
   /* Cancel and Done stay in sight while the tools scroll. */
   .phone aside.edit .buttons.end {
     position: sticky;
-    bottom: -16px;
-    margin: 0 -16px;
-    padding: 10px 16px;
+    bottom: calc(-16px - var(--safe-bottom));
+    margin: 0 calc(-16px - var(--safe-right)) 0 calc(-16px - var(--safe-left));
+    padding: 10px calc(16px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(16px + var(--safe-left));
     background: #1c1c1e;
     border-top: 1px solid #3d3d42;
   }

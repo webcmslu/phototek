@@ -133,9 +133,29 @@ fn percent_decode(text: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// A shared file's name when the server gives none (before 1.0.5): the
+/// photo's own, with `.jpg` when the server turned it into a JPEG (HEIC, RAW).
+fn fallback_name(name: Option<&str>, content_type: &str, index: usize) -> String {
+    let Some(name) = name.filter(|name| !name.is_empty()) else {
+        return format!("photo-{}.jpg", index + 1);
+    };
+    let path = Path::new(name);
+    let jpeg = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg"));
+    if content_type == "image/jpeg" && !jpeg {
+        let stem = path
+            .file_stem()
+            .map_or(name.into(), |s| s.to_string_lossy());
+        return format!("{stem}.jpg");
+    }
+    name.to_owned()
+}
+
 /// Downloads what to share of a server's photos (`urls` end in
-/// `/photo/<fingerprint>?…&share=1`) into `folder`.
-pub fn download(urls: &[String], folder: &Path) -> Result<Vec<PathBuf>, String> {
+/// `/photo/<fingerprint>?…&share=1`) into `folder`. `names` are the photos'
+/// file names, used when the server doesn't name what it sends.
+pub fn download(urls: &[String], names: &[String], folder: &Path) -> Result<Vec<PathBuf>, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(120))
@@ -149,7 +169,14 @@ pub fn download(urls: &[String], folder: &Path) -> Result<Vec<PathBuf>, String> 
         let name = response
             .header("Content-Disposition")
             .and_then(name_from_disposition)
-            .unwrap_or_else(|| format!("photo-{}.jpg", files.len() + 1));
+            .unwrap_or_else(|| {
+                let index = files.len();
+                fallback_name(
+                    names.get(index).map(String::as_str),
+                    response.content_type(),
+                    index,
+                )
+            });
         let target = free_name(folder, &name);
         let mut bytes = Vec::new();
         response
@@ -259,6 +286,7 @@ pub fn share_downloads(
     app: AppHandle,
     webview: Webview,
     urls: Vec<String>,
+    names: Option<Vec<String>>,
     anchor: Option<Anchor>,
 ) -> Result<(), String> {
     if urls.is_empty() {
@@ -268,7 +296,7 @@ pub fn share_downloads(
         return Err(format!("At most {MAX} photos can be shared at once."));
     }
     let folder = new_folder(&app)?;
-    let files = download(&urls, &folder)?;
+    let files = download(&urls, &names.unwrap_or_default(), &folder)?;
     show(&app, &webview, files, anchor.unwrap_or_default())
 }
 
@@ -295,6 +323,19 @@ mod tests {
             dir.path().join("_x_y.jpg")
         );
         assert_eq!(free_name(dir.path(), ""), dir.path().join("photo"));
+        assert_eq!(
+            fallback_name(Some("IMG_1.HEIC"), "image/jpeg", 0),
+            "IMG_1.jpg"
+        );
+        assert_eq!(
+            fallback_name(Some("IMG_2.JPG"), "image/jpeg", 1),
+            "IMG_2.JPG"
+        );
+        assert_eq!(
+            fallback_name(Some("clip.mov"), "video/quicktime", 2),
+            "clip.mov"
+        );
+        assert_eq!(fallback_name(None, "image/jpeg", 3), "photo-4.jpg");
         fs::write(dir.path().join("a.jpg"), b"").unwrap();
         assert_eq!(free_name(dir.path(), "a.jpg"), dir.path().join("a (2).jpg"));
     }
