@@ -189,17 +189,23 @@ class PhotosPlugin: Plugin {
     }
     shareWindow?.isHidden = true
     let window = PassThroughWindow(windowScene: scene)
-    let host = UIViewController()
-    host.view.backgroundColor = .clear
+    let host = ShareHost()
     window.rootViewController = host
     window.windowLevel = .alert
     window.makeKeyAndVisible()
     shareWindow = window
-    sheet.completionWithItemsHandler = { [weak self, weak window] _, _, _, _ in
+    let close: () -> Void = { [weak self, weak window] in
       guard let self = self, let window = window, self.shareWindow === window else { return }
       window.isHidden = true
       self.shareWindow = nil
       controller.view.window?.makeKey()
+    }
+    // Closed by the sheet itself (sent, cancelled, swiped down)…
+    sheet.completionWithItemsHandler = { _, _, _, _ in close() }
+    // …or by a tap beside it, as in Photos.
+    host.onTapOutside = { [weak sheet] in
+      guard let sheet = sheet, sheet.presentingViewController != nil else { return close() }
+      sheet.dismiss(animated: true, completion: close)
     }
     host.present(sheet, animated: true)
   }
@@ -217,12 +223,28 @@ class PhotosPlugin: Plugin {
   }
 }
 
-/// A window that lets through touches on its own empty view, so it can never
-/// block the app should it outlive the share sheet.
+/// The empty screen the iPhone share sheet is shown from: a tap on it,
+/// beside the sheet, closes the sheet.
+private class ShareHost: UIViewController {
+  var onTapOutside: (() -> Void)?
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .clear
+    view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+  }
+
+  @objc private func tapped() { onTapOutside?() }
+}
+
+/// The share sheet's window. Once nothing is shown in it any more, touches
+/// go through to the app, so it can never block the app should it outlive
+/// the sheet; while the sheet is open, a tap beside it reaches ShareHost.
 private class PassThroughWindow: UIWindow {
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     let view = super.hitTest(point, with: event)
-    return view === rootViewController?.view ? nil : view
+    let showing = rootViewController?.presentedViewController != nil
+    return view === rootViewController?.view && !showing ? nil : view
   }
 }
 

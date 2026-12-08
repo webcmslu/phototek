@@ -17,6 +17,7 @@
     applyEditToOriginal,
     autoEnhance,
     canShare,
+    MAX_SHARED,
     ShareAgain,
     sharePhotos,
     photoDetails,
@@ -316,6 +317,50 @@
     }
   }
 
+  /**
+   * On a phone, Share first picks the photos to send, as in Apple Photos:
+   * the filmstrip gets ticks, the current photo ticked, and Share sends them
+   * all. Null when not picking.
+   */
+  let picking = $state<Set<number> | null>(null);
+
+  function startPicking() {
+    picking = new Set([index]);
+    showInfo = false;
+    tools = true;
+  }
+
+  function togglePick(at: number) {
+    if (!picking) return;
+    const next = new Set(picking);
+    if (next.has(at)) next.delete(at);
+    else next.add(at);
+    picking = next;
+  }
+
+  async function sharePicked(event: MouseEvent) {
+    if (!picking || picking.size === 0 || sharing) return;
+    if (picking.size > MAX_SHARED) {
+      notice = t("At most {n} photos can be shared at once.", { n: MAX_SHARED });
+      return;
+    }
+    const anchor = anchorOf(event.currentTarget as Element);
+    const indices = [...picking].sort((a, b) => a - b);
+    sharing = true;
+    try {
+      const items = await Promise.all(indices.map((at) => pages.load(at)));
+      await sharePhotos(pages.libraryPath, items.flatMap((item) => (item ? [item] : [])), anchor);
+      picking = null;
+    } catch (e) {
+      notice =
+        e instanceof ShareAgain
+          ? t("The photos are ready: click Share again.")
+          : t("Couldn't share the photos: {detail}", { detail: errorText(e) });
+    } finally {
+      sharing = false;
+    }
+  }
+
   /** Shows `text` over the photo for a moment. */
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
   function flash(text: string) {
@@ -521,7 +566,7 @@
       lastTap = null;
       // With Info open, a tap on the photo puts it away.
       if (showInfo) showInfo = false;
-      else tools = !tools;
+      else if (!picking) tools = !tools;
     }, TAP_MS);
   }
 
@@ -859,6 +904,11 @@
       event.preventDefault();
       return;
     }
+    if (picking && event.key === "Escape") {
+      picking = null;
+      event.preventDefault();
+      return;
+    }
     switch (event.key) {
       case ".":
         toggleFavorite();
@@ -932,7 +982,19 @@
 <div class="viewer" class:phone={inPhoneApp} class:editing role="dialog" aria-modal="true" aria-label={t("Photo viewer")}>
   <div class="main">
     {#if inPhoneApp}
-      {#if tools && !editing}
+      {#if picking}
+        <div class="phone-top picking">
+          <button class="back" onclick={() => (picking = null)} aria-label={t("Cancel")}>✕</button>
+          <div class="phone-title">
+            <strong
+              >{picking.size === 1
+                ? t("1 photo selected")
+                : t("{n} photos selected", { n: picking.size })}</strong
+            >
+            <span>{t("Tick the photos to share")}</span>
+          </div>
+        </div>
+      {:else if tools && !editing}
         <div class="phone-top">
           <button class="back" onclick={close} aria-label={t("Back")}>‹</button>
           <div class="phone-title">
@@ -1141,7 +1203,7 @@
       {/if}
     </div>
 
-    {#if inPhoneApp && tools && !editing && !showInfo}
+    {#if inPhoneApp && (picking || (tools && !editing && !showInfo))}
       <div class="phone-bottom">
         {#if total > 1}
           <div class="strip" bind:this={strip}>
@@ -1150,17 +1212,29 @@
               <button
                 class="thumb"
                 class:current={stripIndex === index}
-                onclick={() => (index = stripIndex)}
+                class:picked={picking?.has(stripIndex)}
+                onclick={() => (picking ? togglePick(stripIndex) : (index = stripIndex))}
                 aria-label={t("Photo {n}", { n: stripIndex + 1 })}
                 aria-current={stripIndex === index}
+                aria-pressed={picking ? picking.has(stripIndex) : undefined}
               >
                 {#if item}
                   <img src={thumbUrl(item.fingerprint, "grid")} alt="" draggable="false" loading="lazy" />
                 {/if}
+                {#if picking}<span class="tick" aria-hidden="true"></span>{/if}
               </button>
             {/each}
           </div>
         {/if}
+        {#if picking}
+          <div class="phone-tools pick">
+            <button class="send" class:busy={sharing} onclick={sharePicked} disabled={picking.size === 0 || sharing}>
+              <svg class="share-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M6.5 6 10 2.5 13.5 6M6.5 9H5a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 15 9h-1.5" /></svg>
+              {t("Share")}
+              {picking.size > 1 ? picking.size : ""}
+            </button>
+          </div>
+        {:else}
         <div class="phone-tools">
           <button
             onclick={toggleFavorite}
@@ -1177,7 +1251,7 @@
             aria-label={t("Enhance")}>✨</button
           >
           {#if canShare}
-            <button class:busy={sharing} onclick={share} disabled={!photo || sharing} aria-label={t("Share")}>
+            <button onclick={startPicking} disabled={!photo || sharing} aria-label={t("Share")}>
               <svg class="share-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5v10M6.5 6 10 2.5 13.5 6M6.5 9H5a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 15 9h-1.5" /></svg>
             </button>
           {/if}
@@ -1190,6 +1264,7 @@
             {showingHidden ? t("Unhide") : t("Hide")}
           </button>
         </div>
+        {/if}
       </div>
     {/if}
 
@@ -1990,6 +2065,52 @@
 
   .phone-bottom .strip {
     background: none;
+  }
+
+  /* Picking the photos to share: a tick on each thumbnail, as in Photos. */
+  .thumb {
+    position: relative;
+  }
+
+  .thumb .tick {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    width: 16px;
+    height: 16px;
+    box-sizing: border-box;
+    border: 1.5px solid #fff;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 0.25);
+    box-shadow: 0 0 2px rgb(0 0 0 / 0.6);
+  }
+
+  .thumb.picked {
+    opacity: 1;
+  }
+
+  .thumb.picked .tick {
+    border-color: #fff;
+    background: var(--accent)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2 7 10.6l4.6-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 100% no-repeat;
+  }
+
+  .phone-tools.pick {
+    justify-content: center;
+  }
+
+  .phone-tools.pick .send {
+    min-width: 160px;
+    padding: 9px 22px;
+    border-radius: 22px;
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .phone-tools.pick .send:disabled {
+    background: #3a3a3d;
   }
 
   .share-icon {
