@@ -156,30 +156,52 @@ class PhotosPlugin: Plugin {
     let args = try invoke.parseArgs(ShareArgs.self)
     let urls = args.paths.map { URL(fileURLWithPath: $0) }
     DispatchQueue.main.async {
-      guard !urls.isEmpty, let controller = self.manager.viewController else {
-        invoke.resolve()
-        return
-      }
-      let sheet = UIActivityViewController(activityItems: urls, applicationActivities: nil)
-      // iPad: a popover from the button. iPhone: the usual sheet from the
-      // bottom. On iOS 26 the share sheet defaults to a popover even on an
-      // iPhone, narrow and cut off at the screen's edge, with or without an
-      // anchor (build 19), so the sheet is asked for by name.
-      if UIDevice.current.userInterfaceIdiom != .pad {
-        sheet.modalPresentationStyle = .pageSheet
-        if let detents = sheet.sheetPresentationController {
-          detents.detents = [.medium(), .large()]
-          detents.prefersGrabberVisible = true
-        }
-      } else if let popover = sheet.popoverPresentationController {
+      self.presentShare(urls: urls, anchor: args.anchor)
+      invoke.resolve()
+    }
+  }
+
+  /// The window the share sheet is shown from on iPhone, while it is open.
+  private var shareWindow: UIWindow?
+
+  private func presentShare(urls: [URL], anchor: [Double]) {
+    guard !urls.isEmpty, let controller = self.manager.viewController else { return }
+    let sheet = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      // iPad: a popover pointing at the button.
+      if let popover = sheet.popoverPresentationController {
         let view: UIView = self.webview ?? controller.view
-        let a = args.anchor.count == 4 ? args.anchor : [0, 0, 0, 0]
+        let a = anchor.count == 4 ? anchor : [0, 0, 0, 0]
         popover.sourceView = view
         popover.sourceRect = CGRect(x: a[0], y: a[1], width: max(a[2], 1), height: max(a[3], 1))
       }
       controller.present(sheet, animated: true)
-      invoke.resolve()
+      return
     }
+    // iPhone: the usual sheet from the bottom. Presented from the app's own
+    // window (made by Tauri) the iOS 26 share sheet comes narrow, jumbled
+    // and cut off at the screen's edge, whatever the style or anchor (builds
+    // 19 and 20); from a plain window of ours it is right (seen in the
+    // simulator, iOS 26.2). The window goes away with the sheet.
+    guard let scene = controller.view.window?.windowScene else {
+      controller.present(sheet, animated: true)
+      return
+    }
+    shareWindow?.isHidden = true
+    let window = PassThroughWindow(windowScene: scene)
+    let host = UIViewController()
+    host.view.backgroundColor = .clear
+    window.rootViewController = host
+    window.windowLevel = .alert
+    window.makeKeyAndVisible()
+    shareWindow = window
+    sheet.completionWithItemsHandler = { [weak self, weak window] _, _, _, _ in
+      guard let self = self, let window = window, self.shareWindow === window else { return }
+      window.isHidden = true
+      self.shareWindow = nil
+      controller.view.window?.makeKey()
+    }
+    host.present(sheet, animated: true)
   }
 
   /// Never a TV on iOS (Apple TV has no web view).
@@ -192,6 +214,15 @@ class PhotosPlugin: Plugin {
     DispatchQueue.main.async {
       invoke.resolve(["name": UIDevice.current.name])
     }
+  }
+}
+
+/// A window that lets through touches on its own empty view, so it can never
+/// block the app should it outlive the share sheet.
+private class PassThroughWindow: UIWindow {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let view = super.hitTest(point, with: event)
+    return view === rootViewController?.view ? nil : view
   }
 }
 
