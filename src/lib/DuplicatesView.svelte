@@ -26,6 +26,7 @@
   } from "./api";
   import { formatBytes, formatDateTime, photoCount } from "./format";
   import { REVEAL_LABEL, revealItemInDir, revealPhoto } from "./reveal";
+  import { inPhoneApp } from "./platform";
 
   interface Props {
     libraryPath: string;
@@ -207,7 +208,10 @@
         {t("Delete that folder once you have checked it.")}
       </p>
       <div class="actions">
-        <button class="secondary" onclick={showParkedFolder}>{t("Show the folder")}</button>
+        <!-- A phone can't show the NAS's files. -->
+        {#if !inPhoneApp}
+          <button class="secondary" onclick={showParkedFolder}>{t("Show the folder")}</button>
+        {/if}
         <button class="secondary" disabled={!canEdit} onclick={putBack}>{t("Put them back")}</button>
       </div>
     </div>
@@ -246,9 +250,11 @@
                   <span class="folder dim">{folderOf(copy.relPath)}</span>
                 </span>
                 <span class="modified dim" title={t("File date")}>{formatDateTime(copy.mtimeMs)}</span>
-                <button class="reveal" onclick={() => revealPhoto(libraryPath, copy.relPath).catch((e) => (error = errorText(e)))}>
-                  {REVEAL_LABEL}
-                </button>
+                {#if !inPhoneApp}
+                  <button class="reveal" onclick={() => revealPhoto(libraryPath, copy.relPath).catch((e) => (error = errorText(e)))}>
+                    {REVEAL_LABEL}
+                  </button>
+                {/if}
               </div>
             {/each}
           </div>

@@ -2,6 +2,7 @@
 // freeing up space (see ../src/lib.rs). Originals only: the photo or video as
 // taken, a Live Photo's video, and a RAW's companion; never edited versions.
 
+import ObjectiveC
 import Photos
 import SwiftRs
 import Tauri
@@ -34,6 +35,7 @@ class PhotosPlugin: Plugin {
   override func load(webview: WKWebView) {
     self.webview = webview
     Store.listen()
+    DispatchQueue.main.async { self.hideStatusBarInLandscape(tries: 20) }
     let center = NotificationCenter.default
     center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
       guard let self = self, self.extraTime == .invalid else { return }
@@ -43,6 +45,46 @@ class PhotosPlugin: Plugin {
     }
     center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
       self?.endExtraTime()
+    }
+  }
+
+  /// An iPhone turned sideways shows the photo across the whole screen, as
+  /// in Photos: no clock over it. Tauri's window controller keeps the status
+  /// bar in every orientation, and has no setting for it, so its answer to
+  /// `prefersStatusBarHidden` is replaced: hidden when the screen is short
+  /// (an iPhone in landscape; never on iPad, whose height stays regular).
+  @MainActor
+  private func hideStatusBarInLandscape(tries: Int) {
+    // The window's root controller decides about the status bar; Tauri's
+    // own controller too, in case it is a different one.
+    guard let root = webview?.window?.rootViewController else {
+      // The window comes a little after the plugin.
+      if tries > 0 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.hideStatusBarInLandscape(tries: tries - 1) }
+      }
+      return
+    }
+    var controllers = [root]
+    if let own = manager.viewController, own !== root { controllers.append(own) }
+    let hidden: @convention(block) (UIViewController) -> Bool = { controller in
+      controller.traitCollection.verticalSizeClass == .compact
+    }
+    let selector = #selector(getter: UIViewController.prefersStatusBarHidden)
+    for controller in controllers {
+      class_replaceMethod(type(of: controller), selector, imp_implementationWithBlock(hidden), "B@:")
+      controller.setNeedsStatusBarAppearanceUpdate()
+      if #available(iOS 17.0, *) {
+        controller.registerForTraitChanges([UITraitVerticalSizeClass.self]) { (controller: UIViewController, _) in
+          controller.setNeedsStatusBarAppearanceUpdate()
+        }
+      }
+    }
+    if #unavailable(iOS 17.0) {
+      NotificationCenter.default.addObserver(
+        forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
+      ) { _ in
+        controllers.forEach { $0.setNeedsStatusBarAppearanceUpdate() }
+      }
     }
   }
 

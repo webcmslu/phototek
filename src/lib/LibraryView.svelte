@@ -85,7 +85,7 @@
   import { sep } from "@tauri-apps/api/path";
   import { saveSettings, settings } from "./settings.svelte";
   import { ICONS, type Icon } from "./icons";
-  import { inBrowser, noDesktop, server } from "./platform";
+  import { inBrowser, inPhoneApp, noDesktop, server } from "./platform";
 
   interface Props {
     library: LibraryInfo;
@@ -1740,7 +1740,8 @@
     }
     entries.push(
       "-",
-      { label: REVEAL_LABEL, enabled: online && one, action: revealSelected },
+      // A phone can't show the NAS's files.
+      ...(inPhoneApp ? [] : [{ label: REVEAL_LABEL, enabled: online && one, action: revealSelected }]),
       ...(canShare ? [{ label: t("Share…"), enabled: online, action: () => shareSelection() }] : []),
       { label: t("Export…"), enabled: online, action: exportSelection },
     );
@@ -1764,12 +1765,16 @@
     const root = library.path.endsWith(separator) ? library.path : library.path + separator;
     showMenu(event, [
       { label: t("Open"), action: () => ((listing = folderListing(folder)), (section = "photos")) },
-      "-",
-      {
-        label: REVEAL_LABEL,
-        enabled: online,
-        action: () => revealItemInDir(root + folder.split("/").join(separator)).catch((e) => (error = errorText(e))),
-      },
+      ...(inPhoneApp
+        ? []
+        : [
+            "-" as const,
+            {
+              label: REVEAL_LABEL,
+              enabled: online,
+              action: () => revealItemInDir(root + folder.split("/").join(separator)).catch((e) => (error = errorText(e))),
+            },
+          ]),
     ]);
   }
 
@@ -2313,7 +2318,7 @@
           >
             {listing.kind === "hidden" ? t("Unhide") : t("Hide")}
           </button>
-          {#if selected.size === 1}
+          {#if selected.size === 1 && !inPhoneApp}
             <button class="secondary" disabled={!online} onclick={revealSelected}>{REVEAL_LABEL}</button>
           {/if}
           {#if canShare}
@@ -3627,11 +3632,34 @@
       padding: max(8px, var(--safe-top)) max(16px, var(--safe-right)) 8px max(16px, var(--safe-left));
     }
 
+    /* During a scan the status gives way first: the search box keeps room
+       for its placeholder, and the library's name stays readable. */
     header .status {
       width: auto;
-      flex-shrink: 1;
+      flex: 0 1000 auto;
       min-width: 0;
       overflow: hidden;
+    }
+
+    header .status span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    header .search {
+      min-width: 180px;
+    }
+
+    header .name {
+      flex-shrink: 0;
+      max-width: 30vw;
+    }
+
+    /* Many actions on a selection: they go on a second row instead of
+       making the page wider than the screen. */
+    .toolbar {
+      flex-wrap: wrap;
     }
 
     .keys-button,
